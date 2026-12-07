@@ -104,7 +104,7 @@ export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLink
     trigger.setAttribute('aria-label',labels.preview);trigger.setAttribute('aria-expanded',String(visible));copy.setAttribute('aria-label',labels.copy);panel.setAttribute('aria-label',labels.preview);
     if(resolve()){if(trigger.parentNode!==host)host.insertBefore(trigger,anchor);}else{close();trigger.remove();}
   }
-  const hover=[anchor,trigger,panel] as const;
+  const hover: readonly HTMLElement[] = [anchor, trigger, panel];
   for(const element of hover){element.addEventListener('pointerenter',enter);element.addEventListener('pointerleave',leave);}
   anchor.addEventListener('focus',focus);anchor.addEventListener('click',click);trigger.addEventListener('click',toggle);copy.addEventListener('click',copyAddress);
   host.append(anchor);
