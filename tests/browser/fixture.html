@@ -3,12 +3,16 @@
 <button id="trigger">Open</button>
 <div class="palm-ui-popover__panel" aria-label="Settings" id="panel" hidden><div class="palm-ui-popover__content" id="content"><input aria-label="Name"><button data-popover-close>Close</button></div></div>
 </div><button id="outside">Outside</button><button id="tip" aria-describedby="hint">Help</button><span id="hint">Existing description</span>
-<script type="module">
+<button id="menu-trigger">Actions</button><button id="menu-second">Other actions</button><div id="menu-host"></div><script type="module">
 import '@palmui/tokens/palm.css';
 import '../../styles/index.css';
-import { mountPopover, mountTooltip } from '../../dist/index.js';
+import { mountPopover, mountTooltip, mountDropdownMenu } from '../../dist/index.js';
 const element=id=>document.getElementById(id);
 window.popover=mountPopover({root:element('root'),trigger:element('trigger'),panel:element('panel'),content:element('content'),initialFocus:'input'});
 window.tooltip=mountTooltip(element('tip'),{text:'<safe>',openDelay:0,closeDelay:0});
+window.chosen=[];
+window.menu=mountDropdownMenu(element('menu-host'),{groups:[{id:'one',label:'Actions',items:[{id:'edit',label:'Edit'},{id:'blocked',label:'Blocked',disabled:true},{id:'delete',label:'<Delete>',danger:true}]}],onSelect:(item,trigger)=>window.chosen.push([item.id,trigger.id])});
+window.unbind=window.menu.bindTrigger(element('menu-trigger'));
+window.menu.bindTrigger(element('menu-second'),{contextOnly:true});
 document.body.dataset.ready='true';
 </script></body></html>

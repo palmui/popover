@@ -22,3 +22,26 @@ test('tooltip escapes text, preserves description, dismisses and disposes',async
  await page.evaluate(()=>{window.tooltip.dispose();window.tooltip.dispose();});
  await expect(trigger).toHaveAttribute('aria-describedby','hint'); await expect(page.locator('.palm-ui-tooltip')).toHaveCount(0);
 });
+
+test('native dropdown skips disabled items, wraps and restores focus',async({page})=>{
+ const trigger=page.locator('#menu-trigger');await trigger.click();
+ const menu=page.getByRole('menu');await expect(menu).toBeVisible();
+ await expect(page.getByRole('menuitem',{name:'Edit'})).toBeFocused();
+ await page.keyboard.press('ArrowDown');await expect(page.getByRole('menuitem',{name:'<Delete>'})).toBeFocused();
+ await page.keyboard.press('ArrowDown');await expect(page.getByRole('menuitem',{name:'Edit'})).toBeFocused();
+ await page.keyboard.press('Enter');await expect(menu).toBeHidden();await expect(trigger).toBeFocused();
+ expect(await page.evaluate(()=>window.chosen)).toEqual([['edit','menu-trigger']]);
+ await trigger.click();await page.keyboard.press('Escape');await expect(trigger).toBeFocused();
+});
+test('context-only trigger and disposal preserve caller markup and attributes',async({page})=>{
+ const trigger=page.locator('#menu-second');await trigger.click();await expect(page.getByRole('menu')).toBeHidden();
+ await trigger.click({button:'right'});await expect(page.getByRole('menu')).toBeVisible();
+ await expect(trigger).toHaveAttribute('aria-expanded','true');
+ await page.keyboard.press('End');await page.keyboard.press('Enter');
+ expect(await page.evaluate(()=>window.chosen)).toEqual([['delete','menu-second']]);
+ await page.evaluate(()=>{window.unbind();window.menu.destroy();window.menu.destroy();});
+ await expect(page.locator('#menu-trigger')).not.toHaveAttribute('aria-haspopup');
+ await expect(trigger).not.toHaveAttribute('aria-expanded');
+ await expect(page.locator('#menu-host')).toBeAttached();
+ await expect(page.locator('.palm-ui-dropdown-menu')).toHaveCount(0);
+});

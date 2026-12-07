@@ -95,3 +95,5 @@
   .palm-ui-dropdown-menu__item:disabled { color: GrayText; }
   .palm-ui-dropdown-menu__separator { background: CanvasText; }
 }
+
+.palm-ui-dropdown-menu[hidden] { display: none !important; }

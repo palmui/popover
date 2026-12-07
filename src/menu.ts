@@ -1,0 +1,170 @@
+import { createCleanupScope, createStore, type Cleanup, type ReadableStore } from '@palmui/core';
+import { observeAnchoredPosition, showNativePopover, hideNativePopover, type Positioner } from './positioner.js';
+import { focusMenuItem, menuItems, type MenuNavigationKey } from './menu-navigation.js';
+import { restorePopupFocus } from './focus.js';
+import type { Alignment, Point } from './geometry.js';
+
+export interface MenuItem { readonly id:string; readonly label:string; readonly shortcut?:string|undefined; readonly disabled?:boolean|undefined; readonly danger?:boolean|undefined; readonly checked?:boolean|undefined }
+export interface MenuGroup { readonly id:string; readonly label?:string|undefined; readonly items:readonly MenuItem[] }
+export interface MenuOptions {
+  groups:readonly MenuGroup[];
+  groupsFor?:((trigger:HTMLElement)=>readonly MenuGroup[])|undefined;
+  label?:string|undefined; align?:Alignment|undefined; activation?:'click'|'context'|undefined; disabled?:boolean|undefined;
+  onSelect?:((item:MenuItem,trigger:HTMLElement)=>void)|undefined;
+}
+export interface MenuTriggerOptions { context?:boolean|undefined; contextOnly?:boolean|undefined }
+export interface MenuState { readonly open:boolean; readonly trigger:HTMLElement|null }
+export interface MenuBinding extends ReadableStore<MenuState> {
+  readonly menuId:string;
+  bindTrigger(trigger:HTMLElement,options?:MenuTriggerOptions):Cleanup;
+  isOpenFor(trigger:HTMLElement):boolean;
+  open(trigger:HTMLElement,focus?:'first'|'last'):boolean;
+  openAt(trigger:HTMLElement,point:Point):boolean;
+  contextEnabled():boolean;
+  close(restoreFocus?:boolean):void;
+  update(options:Partial<MenuOptions>):void;
+  destroy():void;
+}
+let sequence=0;
+const mounted=new WeakSet<HTMLElement>();
+/** Owns only the panel and trigger attributes; existing host and trigger markup remain caller-owned. */
+export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBinding {
+  const document=host.ownerDocument,view=document.defaultView;
+  if(!view||!host.isConnected)throw new Error('Dropdown menu requires a connected host');
+  if(mounted.has(host))throw new Error('Dropdown menu already mounted');
+  const scope=createCleanupScope();
+  const store=createStore<MenuState>(Object.freeze({open:false,trigger:null}));
+  const triggers=new Map<HTMLElement,Cleanup>();
+  let options={...initial},disposed=false,positioner:Positioner|undefined,anchor:HTMLElement|null=null,point:Point|null=null;
+  let records=new Map<HTMLButtonElement,MenuItem>();
+  const element=<K extends keyof HTMLElementTagNameMap>(tag:K,cls='')=>{const el=document.createElement(tag);el.className=cls;return el;};
+  let menuId:string;do{menuId='palm-ui-native-menu-'+ ++sequence;}while(document.getElementById(menuId));
+  const panel=element('div','palm-ui-dropdown-menu'),content=element('div','palm-ui-dropdown-menu__content');
+  panel.id=menuId;panel.tabIndex=-1;panel.hidden=true;panel.setAttribute('role','menu');panel.setAttribute('popover','manual');
+  panel.style.visibility='hidden';panel.append(content);
+  function groupsFor(trigger:HTMLElement){return (options.groupsFor?.(trigger)??options.groups).filter(group=>group.items.length);}
+  function syncTrigger(trigger:HTMLElement){
+    trigger.setAttribute('aria-haspopup','menu');trigger.setAttribute('aria-expanded',String(anchor===trigger));
+    if(anchor===trigger)trigger.setAttribute('aria-controls',menuId);else trigger.removeAttribute('aria-controls');
+  }
+  function publish(){for(const trigger of triggers.keys())syncTrigger(trigger);store.setSnapshot(Object.freeze({open:anchor!==null,trigger:anchor}));}
+  function render(groups:readonly MenuGroup[]){
+    const previous=document.activeElement,wasFocused=panel.contains(previous);
+    const previousItem=previous instanceof view!.HTMLButtonElement?records.get(previous):undefined;
+    const next=new Map<HTMLButtonElement,MenuItem>(),fragment=document.createDocumentFragment();
+    groups.forEach((group,index)=>{
+      if(index){const separator=element('div','palm-ui-dropdown-menu__separator');separator.setAttribute('role','separator');fragment.append(separator);}
+      const section=element('div');section.setAttribute('role',group.label?'group':'presentation');
+      if(group.label){section.setAttribute('aria-label',group.label);const title=element('div','palm-ui-dropdown-menu__heading');title.textContent=group.label;title.setAttribute('aria-hidden','true');section.append(title);}
+      group.items.forEach(item=>{
+        const button=element('button','palm-ui-dropdown-menu__item');button.type='button';button.tabIndex=-1;button.disabled=!!item.disabled;
+        button.setAttribute('role',item.checked===undefined?'menuitem':'menuitemradio');
+        if(item.checked!==undefined)button.setAttribute('aria-checked',String(item.checked));
+        if(item.danger)button.dataset.danger='true';
+        const title=element('span','palm-ui-dropdown-menu__label');title.textContent=item.label;button.append(title);
+        if(item.shortcut){const shortcut=element('kbd');shortcut.textContent=item.shortcut;shortcut.setAttribute('aria-hidden','true');button.append(shortcut);}
+        section.append(button);next.set(button,item);
+      });
+      fragment.append(section);
+    });
+    records=next;content.replaceChildren(fragment);
+    if(wasFocused){
+      const target=[...records].find(([button,item])=>!button.disabled&&item.id===previousItem?.id)?.[0]??menuItems(content)[0]??panel;
+      target.focus({preventScroll:true});
+    }
+  }
+  function release(){const current=positioner;positioner=undefined;current?.destroy();}
+  function place(){
+    release();const trigger=anchor;if(!trigger)return;
+    const current=observeAnchoredPosition({anchor:trigger,panel,content,align:options.align,point,tokenPrefix:'dropdown-menu',fitAvailableHeight:true,logicalAlignment:true,scrollBehavior:'dismiss',
+      onDismiss:()=>{if(anchor===trigger)close(false);},onPosition(position){
+        if(anchor!==trigger)return;
+        panel.style.left=position.left+'px';panel.style.top=position.top+'px';panel.style.width=position.width+'px';panel.style.height=position.height+'px';panel.style.maxHeight=position.maxHeight+'px';
+        panel.style.setProperty('--palm-anchored-content-max-height',position.contentMaxHeight+'px');
+        panel.dataset.placement=position.placement;panel.style.visibility='visible';
+      }});
+    if(anchor===trigger)positioner=current;else current.destroy();
+  }
+  function close(restore=true){
+    if(!anchor)return;
+    const previous=anchor;anchor=null;point=null;release();
+    hideNativePopover(panel);panel.hidden=true;panel.style.visibility='hidden';
+    publish();
+    if(restore&&!disposed&&!anchor)restorePopupFocus(previous);
+  }
+  function openMenu(trigger:HTMLElement,focus:'first'|'last',position:Point|null){
+    if(disposed||options.disabled||trigger.ownerDocument!==document||!trigger.isConnected||trigger.matches(':disabled,[aria-disabled="true"]'))return false;
+    const groups=groupsFor(trigger);if(!groups.length)return false;
+    if(!triggers.has(trigger))throw new Error('Bind a trigger before opening its menu');
+    if(anchor&&anchor!==trigger)close(false);
+    anchor=trigger;point=position;
+    try{
+      render(groups);panel.setAttribute('aria-label',options.label||'Действия');
+      if(trigger.id)panel.setAttribute('aria-labelledby',trigger.id);else panel.removeAttribute('aria-labelledby');
+      panel.hidden=false;panel.style.visibility='hidden';showNativePopover(panel);publish();place();
+      if(anchor===trigger&&!focusMenuItem(content,focus==='first'?'Home':'End'))panel.focus();
+      return anchor===trigger;
+    }catch(error){close(false);throw error;}
+  }
+  function onKey(event:KeyboardEvent){
+    if(event.defaultPrevented||event.isComposing)return;
+    if(event.key==='Escape'){event.preventDefault();event.stopPropagation();close();return;}
+    if(event.key==='Tab'){close();return;}
+    if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();focusMenuItem(content,event.key as MenuNavigationKey);}
+  }
+  function select(event:MouseEvent){
+    if(event.defaultPrevented||!anchor||!(event.target instanceof view!.Element))return;
+    const button=event.target.closest<HTMLButtonElement>('button'),item=button?records.get(button):undefined;
+    if(!item||item.disabled||button?.disabled)return;
+    const trigger=anchor;close();options.onSelect?.(item,trigger);
+  }
+  function outside(event:Event){if(anchor){const path=event.composedPath();if(!path.includes(anchor)&&!path.includes(panel))close(false);}}
+  function bindTrigger(trigger:HTMLElement,config:MenuTriggerOptions={}):Cleanup{
+    if(disposed||trigger.ownerDocument!==document)throw new Error('Menu trigger must belong to its active document');
+    if(triggers.has(trigger))throw new Error('Menu trigger is already bound');
+    const original=new Map(['aria-haspopup','aria-expanded','aria-controls','tabindex','id'].map(name=>[name,trigger.getAttribute(name)]));
+    let active=true;
+    const context=()=>config.contextOnly||config.context||options.activation==='context';
+    function click(event:MouseEvent){
+      if(event.defaultPrevented||config.contextOnly)return;
+      if(context()&&event.detail!==0&&!view!.matchMedia('(pointer:coarse)').matches)return;
+      if(anchor===trigger)close();else openMenu(trigger,'first',null);
+    }
+    function contextmenu(event:MouseEvent){
+      if(event.defaultPrevented||!context())return;
+      if(event.target instanceof view!.Element){
+        const editable=event.target.closest('a[href],input,textarea,select,[contenteditable]:not([contenteditable="false"])');
+        if(config.contextOnly&&editable&&editable!==trigger&&trigger.contains(editable))return;
+      }
+      if(openMenu(trigger,'first',{x:event.clientX,y:event.clientY}))event.preventDefault();
+    }
+    function key(event:KeyboardEvent){
+      if(event.defaultPrevented||event.isComposing||event.target!==trigger||event.altKey||event.ctrlKey||event.metaKey)return;
+      if(context()&&(event.key==='ContextMenu'||event.shiftKey&&event.key==='F10')){if(openMenu(trigger,'first',null))event.preventDefault();return;}
+      if(event.key==='Escape'&&anchor===trigger){event.preventDefault();event.stopPropagation();close();return;}
+      if(!config.contextOnly&&(event.key==='ArrowDown'||event.key==='ArrowUp')){if(openMenu(trigger,event.key==='ArrowUp'?'last':'first',null))event.preventDefault();}
+    }
+    if(!trigger.id){let id:string;do{id=menuId+'-trigger-'+ ++sequence;}while(document.getElementById(id));trigger.id=id;}
+    if(context()&&trigger.tabIndex<0&&!trigger.hasAttribute('tabindex'))trigger.tabIndex=0;
+    trigger.addEventListener('click',click);trigger.addEventListener('contextmenu',contextmenu);trigger.addEventListener('keydown',key);
+    function detach(){if(!active)return;active=false;triggers.delete(trigger);if(anchor===trigger)close(false);
+      trigger.removeEventListener('click',click);trigger.removeEventListener('contextmenu',contextmenu);trigger.removeEventListener('keydown',key);
+      for(const [name,value] of original){if(value===null)trigger.removeAttribute(name);else trigger.setAttribute(name,value);}}
+    triggers.set(trigger,detach);syncTrigger(trigger);return detach;
+  }
+  try{
+    mounted.add(host);scope.add(()=>mounted.delete(host));host.append(panel);scope.add(()=>panel.remove());
+    scope.add(store.destroy);scope.add(release);
+    panel.addEventListener('keydown',onKey);panel.addEventListener('click',select);
+    document.addEventListener('pointerdown',outside,true);document.addEventListener('focusin',outside,true);
+    scope.add(()=>{panel.removeEventListener('keydown',onKey);panel.removeEventListener('click',select);document.removeEventListener('pointerdown',outside,true);document.removeEventListener('focusin',outside,true);});
+    scope.add(()=>{for(const detach of [...triggers.values()])detach();});
+  }catch(error){scope.dispose();throw error;}
+  return {
+    menuId,getSnapshot:store.getSnapshot,subscribe:store.subscribe,bindTrigger,isOpenFor:trigger=>anchor===trigger,
+    open:(trigger,focus='first')=>openMenu(trigger,focus,null),openAt:(trigger,position)=>openMenu(trigger,'first',position),
+    contextEnabled:()=>options.activation==='context',close,
+    update(next){if(disposed)return;options={...options,...next};if(anchor){const groups=groupsFor(anchor);if(options.disabled||!groups.length)close(false);else{render(groups);place();}}},
+    destroy(){if(disposed)return;disposed=true;try{close(false);}finally{scope.dispose();}},
+  };
+}

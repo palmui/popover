@@ -1,0 +1,19 @@
+export type MenuNavigationKey = 'ArrowDown' | 'ArrowUp' | 'Home' | 'End';
+export function nextMenuIndex(length:number,index:number,key:MenuNavigationKey):number {
+  if(!Number.isSafeInteger(length)||length<=0)return -1;
+  if(key==='Home')return 0;
+  if(key==='End')return length-1;
+  if(key!=='ArrowDown'&&key!=='ArrowUp')return -1;
+  if(!Number.isSafeInteger(index)||index<0||index>=length)return key==='ArrowUp'?length-1:0;
+  return (index+(key==='ArrowUp'?-1:1)+length)%length;
+}
+export function menuItems(container:HTMLElement):HTMLButtonElement[] {
+  return [...container.querySelectorAll<HTMLButtonElement>('.palm-ui-dropdown-menu__item:not(:disabled)')].filter(item=>!item.closest('[hidden], [inert]'));
+}
+export function focusMenuItem(container:HTMLElement,key:MenuNavigationKey):boolean {
+  const items=menuItems(container);
+  const index=items.indexOf(container.ownerDocument.activeElement as HTMLButtonElement);
+  const target=items[nextMenuIndex(items.length,index,key)];
+  if(!target)return false;
+  target.focus();return true;
+}

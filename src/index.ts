@@ -8,3 +8,7 @@ export { mountPopover } from './popover.js';
 export type { PopoverBinding, PopoverOptions, PopoverState } from './popover.js';
 export { mountTooltip } from './tooltip.js';
 export type { TooltipPlacement, TooltipBinding, TooltipOptions } from './tooltip.types.js';
+export { nextMenuIndex, menuItems, focusMenuItem } from './menu-navigation.js';
+export type { MenuNavigationKey } from './menu-navigation.js';
+export { mountDropdownMenu } from './menu.js';
+export type { MenuItem, MenuGroup, MenuOptions, MenuTriggerOptions, MenuState, MenuBinding } from './menu.js';
