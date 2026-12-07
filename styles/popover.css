@@ -1,0 +1,99 @@
+.palm-ui-popover {
+  --palm-popover-popup-gap: var(--palm-space-2);
+  --palm-popover-viewport-margin: var(--palm-space-3);
+  --palm-popover-background: var(--palm-color-bg-surface-raised);
+  --palm-popover-border: var(--palm-color-border-default);
+  --palm-popover-radius: var(--palm-radius-popup);
+  display: inline-flex;
+  min-inline-size: 0;
+  vertical-align: middle;
+}
+
+.palm-ui-popover__panel {
+  position: fixed;
+  inset: auto;
+  z-index: var(--palm-layer-dropdown);
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: var(--palm-control-border-width) solid var(--palm-popover-border);
+  border-radius: var(--palm-popover-radius);
+  background: var(--palm-popover-background);
+  color: var(--palm-color-text-primary);
+  font: var(--palm-font-size-md)/var(--palm-font-leading-body) var(--palm-font-family-sans);
+  overflow: hidden;
+}
+.palm-ui-popover__panel:focus-visible {
+  outline: var(--palm-control-indicator-width) solid var(--palm-color-focus);
+  outline-offset: calc(-1 * var(--palm-control-indicator-width));
+}
+.palm-ui-popover__content {
+  display: grid;
+  gap: var(--palm-space-4);
+  box-sizing: border-box;
+  inline-size: min(var(--palm-ui-popover-width, 20rem), calc(100vw - 2 * (var(--palm-popover-viewport-margin) + var(--palm-control-border-width))));
+  max-inline-size: 100%;
+  max-block-size: var(--palm-anchored-content-max-height, calc(100dvh - 2 * var(--palm-popover-viewport-margin)));
+  padding: var(--palm-space-4);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  overflow-wrap: anywhere;
+}
+.palm-ui-popover__header {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--palm-space-2);
+  min-inline-size: 0;
+}
+.palm-ui-popover__heading { display: grid; gap: var(--palm-space-1); min-inline-size: 0; }
+.palm-ui-popover__title {
+  font-size: var(--palm-font-size-base);
+  font-weight: var(--palm-font-weight-semibold);
+}
+.palm-ui-popover__description { color: var(--palm-color-text-secondary); font-size: var(--palm-font-size-sm); }
+.palm-ui-popover__header > .palm-ui-popover__close {
+  flex: none;
+  margin: calc(-1 * var(--palm-space-2));
+  margin-inline-start: auto;
+}
+.palm-ui-popover__body { min-inline-size: 0; }
+.palm-ui-popover__footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--palm-space-2);
+  border-block-start: var(--palm-control-border-width) solid var(--palm-color-border-subtle);
+  padding-block-start: var(--palm-space-3);
+}
+.palm-ui-popover__chevron { transition: transform var(--palm-motion-duration-fast) var(--palm-motion-easing-standard); }
+.palm-ui-popover [aria-expanded="true"] .palm-ui-popover__chevron { transform: rotate(180deg); }
+.palm-ui-popover-motion-leave-active { pointer-events: none; }
+.palm-ui-popover__panel { --palm-ui-popover-clip: inset(0 0 10% 0 round var(--palm-popover-radius)); }
+.palm-ui-popover__panel[data-placement="top"] { --palm-ui-popover-clip: inset(10% 0 0 0 round var(--palm-popover-radius)); }
+.palm-ui-popover__panel[data-placement="left"] { --palm-ui-popover-clip: inset(0 0 0 10% round var(--palm-popover-radius)); }
+.palm-ui-popover__panel[data-placement="right"] { --palm-ui-popover-clip: inset(0 10% 0 0 round var(--palm-popover-radius)); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .palm-ui-popover-motion-enter-active, .palm-ui-popover-motion-leave-active {
+    clip-path: inset(0 round var(--palm-popover-radius));
+    transition: opacity var(--palm-motion-duration-fast) var(--palm-motion-easing-standard),
+      clip-path var(--palm-motion-duration-fast) var(--palm-motion-easing-standard);
+  }
+  .palm-ui-popover-motion-enter-active.palm-ui-popover-motion-enter-from,
+  .palm-ui-popover-motion-leave-active.palm-ui-popover-motion-leave-to {
+    opacity: 0;
+    clip-path: var(--palm-ui-popover-clip);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .palm-ui-popover__chevron { transition: none; }
+}
+@media (pointer: coarse) {
+  .palm-ui-popover__header > .palm-ui-popover__close { min-inline-size: var(--palm-control-height); min-block-size: var(--palm-control-height); }
+}
+@media (forced-colors: active) {
+  .palm-ui-popover__panel { border-color: CanvasText; }
+  .palm-ui-popover__panel:focus-visible { outline-color: Highlight; }
+}

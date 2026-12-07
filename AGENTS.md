@@ -1,0 +1,1 @@
+Keep geometry pure, DOM ownership explicit, and all listeners/observers/timers scoped. No framework imports; preserve accessibility, keyboard interactions, nested top-layer behavior and CSS token contracts. Test pure geometry and real browser lifecycle. Do not edit the private source workspace.

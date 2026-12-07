@@ -1,0 +1,14 @@
+<!doctype html><html lang="en" data-palm-theme="midnight"><head><meta charset="utf-8"><title>Popup contracts</title></head><body>
+<div class="palm-ui-popover" id="root" style="margin:100px">
+<button id="trigger">Open</button>
+<div class="palm-ui-popover__panel" aria-label="Settings" id="panel" hidden><div class="palm-ui-popover__content" id="content"><input aria-label="Name"><button data-popover-close>Close</button></div></div>
+</div><button id="outside">Outside</button><button id="tip" aria-describedby="hint">Help</button><span id="hint">Existing description</span>
+<script type="module">
+import '@palmui/tokens/palm.css';
+import '../../styles/index.css';
+import { mountPopover, mountTooltip } from '../../dist/index.js';
+const element=id=>document.getElementById(id);
+window.popover=mountPopover({root:element('root'),trigger:element('trigger'),panel:element('panel'),content:element('content'),initialFocus:'input'});
+window.tooltip=mountTooltip(element('tip'),{text:'<safe>',openDelay:0,closeDelay:0});
+document.body.dataset.ready='true';
+</script></body></html>

@@ -1,0 +1,35 @@
+.palm-ui-tooltip {
+  position: fixed;
+  inset: 0 auto auto 0;
+  box-sizing: border-box;
+  z-index: var(--palm-layer-dropdown);
+  margin: 0;
+  padding: var(--palm-tooltip-gap);
+  border: 0;
+  background: transparent;
+  overflow: visible;
+  inline-size: max-content;
+  max-inline-size: min(22rem, 100vw);
+  visibility: hidden;
+}
+.palm-ui-tooltip[hidden] { display: none; }
+.palm-ui-tooltip__content {
+  display: block;
+  padding: var(--palm-space-2) var(--palm-space-3);
+  border: var(--palm-control-border-width) solid var(--palm-tooltip-border);
+  border-radius: var(--palm-tooltip-radius);
+  background: var(--palm-tooltip-background);
+  color: var(--palm-tooltip-foreground);
+  font: var(--palm-font-size-sm)/1.4 var(--palm-font-family-sans);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .palm-ui-tooltip:not([hidden]) .palm-ui-tooltip__content {
+    animation: palm-ui-tooltip-appear var(--palm-motion-duration-fast) var(--palm-motion-easing-standard);
+  }
+}
+@keyframes palm-ui-tooltip-appear { from { opacity: 0; } to { opacity: 1; } }
+@media (forced-colors: active) {
+  .palm-ui-tooltip__content { border-color: CanvasText; background: Canvas; color: CanvasText; }
+}

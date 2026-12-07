@@ -1,0 +1,55 @@
+{
+  "name": "@palmui/popover",
+  "version": "0.1.0",
+  "description": "Framework-independent popup geometry, native popover and tooltip bindings",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/palmui/popover.git"
+  },
+  "files": [
+    "dist",
+    "styles",
+    "src",
+    "README.md",
+    "LICENSE"
+  ],
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./styles.css": "./styles/index.css",
+    "./popover.css": "./styles/popover.css",
+    "./tooltip.css": "./styles/tooltip.css",
+    "./dropdown-menu.css": "./styles/dropdown-menu.css"
+  },
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "engines": {
+    "node": ">=20.19"
+  },
+  "dependencies": {
+    "@palmui/core": "^0.1.0"
+  },
+  "peerDependencies": {
+    "@palmui/tokens": "^0.1.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "test:browser": "playwright test",
+    "serve": "vite --host 127.0.0.1 --port 5174 --strictPort",
+    "prepack": "npm run build"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3",
+    "vite": "8.3.6",
+    "@playwright/test": "1.65.0"
+  }
+}
