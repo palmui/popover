@@ -18,7 +18,7 @@ const glyphs={
   link:['M9 15l6 -6','M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464','M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463'],
   arrow:['M17 7l-10 10','M8 7l9 0l0 9'],
   world:['M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0','M3.6 9h16.8','M3.6 15h16.8','M11.5 3a17 17 0 0 0 0 18','M12.5 3a17 17 0 0 1 0 18'],
-  copy:['M7 9a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2z','M17 7v-2a2 2 0 0 0 -2 -2h-10a2 2 0 0 0 -2 2v10a2 2 0 0 0 2 2h2'],
+  copy:['M7 9.667a2.667 2.667 0 0 1 2.667 -2.667h8.666a2.667 2.667 0 0 1 2.667 2.667v8.666a2.667 2.667 0 0 1 -2.667 2.667h-8.666a2.667 2.667 0 0 1 -2.667 -2.667l0 -8.666','M4.012 16.737a2.005 2.005 0 0 1 -1.012 -1.737v-10c0 -1.1 .9 -2 2 -2h10c.75 0 1.158 .385 1.5 1'],
   check:['M5 12l5 5l10 -10'],
 } as const;
 let sequence=0;
@@ -53,7 +53,8 @@ export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLink
     if(event.key!=='Escape'||!visible||event.defaultPrevented)return;
     event.preventDefault();event.stopPropagation();
     const restore=panel.contains(document.activeElement);
-    close();if(restore)(trigger.getClientRects().length?trigger:anchor).focus({preventScroll:true});
+    if(restore)(trigger.getClientRects().length?trigger:anchor).focus({preventScroll:true});
+    close();
   }
   function release(){positioner?.destroy();positioner=undefined;document.removeEventListener('pointerdown',dismiss,true);document.removeEventListener('focusin',dismiss,true);document.removeEventListener('keydown',key,true);}
   function close(){
