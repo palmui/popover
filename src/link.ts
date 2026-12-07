@@ -1,0 +1,113 @@
+import { observeAnchoredPosition, showNativePopover, hideNativePopover, type Positioner } from './positioner.js';
+import { linkPreviewLabels, resolveLinkRel, resolveLinkPreviewAddress, type LinkProps } from './link-model.js';
+
+export interface NativeLinkOptions extends LinkProps {
+  text: string;
+  renderLeading?: ((document: Document)=>Node) | undefined;
+  renderTrailing?: ((document: Document)=>Node) | undefined;
+  onClick?: ((event: MouseEvent)=>void) | undefined;
+}
+export interface NativeLinkBinding {
+  readonly element: HTMLAnchorElement;
+  readonly open: boolean;
+  update(options: Partial<NativeLinkOptions>): void;
+  close(): void;
+  destroy(): void;
+}
+const glyphs={
+  link:['M9 15l6 -6','M11 6l.463 -.536a5 5 0 0 1 7.071 7.072l-.534 .464','M13 18l-.397 .534a5.068 5.068 0 0 1 -7.127 0a4.972 4.972 0 0 1 0 -7.071l.524 -.463'],
+  arrow:['M17 7l-10 10','M8 7l9 0l0 9'],
+  world:['M3 12a9 9 0 1 0 18 0a9 9 0 0 0 -18 0','M3.6 9h16.8','M3.6 15h16.8','M11.5 3a17 17 0 0 0 0 18','M12.5 3a17 17 0 0 1 0 18'],
+  copy:['M7 9a2 2 0 0 1 2 -2h10a2 2 0 0 1 2 2v10a2 2 0 0 1 -2 2h-10a2 2 0 0 1 -2 -2z','M17 7v-2a2 2 0 0 0 -2 -2h-10a2 2 0 0 0 -2 2v10a2 2 0 0 0 2 2h2'],
+  check:['M5 12l5 5l10 -10'],
+} as const;
+let sequence=0;
+function icon(document:Document,name:keyof typeof glyphs){
+  const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg');
+  for(const [key,value] of Object.entries({viewBox:'0 0 24 24',width:'24',height:'24',fill:'none',stroke:'currentColor','stroke-width':'2','stroke-linecap':'round','stroke-linejoin':'round','aria-hidden':'true'}))svg.setAttribute(key,value);
+  for(const d of glyphs[name]){const path=document.createElementNS(ns,'path');path.setAttribute('d',d);svg.append(path);}
+  return svg;
+}
+/** Owns one anchor, optional preview button and transient popup. No framework or remote requests. */
+export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLinkBinding{
+  const document=host.ownerDocument,view=document.defaultView;
+  const make=<K extends keyof HTMLElementTagNameMap>(tag:K,cls:string):HTMLElementTagNameMap[K]=>{const el=document.createElement(tag);el.className=cls;return el;};
+  const anchor=make('a','palm-ui-link'),label=make('span','palm-ui-link__label');
+  const trigger=make('button','palm-ui-link-preview__trigger');trigger.type='button';trigger.append(icon(document,'link'));
+  const panel=make('span','palm-ui-link-preview__popup');panel.setAttribute('popover','manual');panel.setAttribute('role','group');
+  do{panel.id='palm-link-preview-'+(++sequence);}while(document.getElementById(panel.id));
+  const content=make('span','palm-ui-link-preview__content'),row=make('span','palm-ui-link-preview__row');
+  const address=make('a','palm-ui-link-preview__address'),addressText=make('span','palm-ui-link-preview__text');
+  address.target='_blank';address.rel='noopener';address.append(icon(document,'world'),addressText,icon(document,'arrow'));
+  const copy=make('button','palm-ui-link-preview__copy');copy.type='button';
+  const status=make('span','palm-ui-link-preview__sr-only');status.setAttribute('role','status');
+  row.append(address,copy);content.append(row,status);panel.append(content);
+  let options={...initial},url='',visible=false,pinned=false,disposed=false,revision=0;
+  let timer:ReturnType<typeof setTimeout>|undefined,positioner:Positioner|undefined;
+  const messages=()=>({...linkPreviewLabels,...options.previewLabels});
+  const resolve=()=>options.preview?resolveLinkPreviewAddress(options.href,document.baseURI):'';
+  function cancel(){if(timer!==undefined)clearTimeout(timer);timer=undefined;}
+  function resetCopy(){copy.replaceChildren(icon(document,'copy'));status.className='palm-ui-link-preview__sr-only';status.textContent='';}
+  function dismiss(event:Event){if(![anchor,trigger,panel].some(el=>event.composedPath().includes(el)))close();}
+  function key(event:KeyboardEvent){
+    if(event.key!=='Escape'||!visible||event.defaultPrevented)return;
+    event.preventDefault();event.stopPropagation();
+    const restore=panel.contains(document.activeElement);
+    close();if(restore)(trigger.getClientRects().length?trigger:anchor).focus({preventScroll:true});
+  }
+  function release(){positioner?.destroy();positioner=undefined;document.removeEventListener('pointerdown',dismiss,true);document.removeEventListener('focusin',dismiss,true);document.removeEventListener('keydown',key,true);}
+  function close(){
+    cancel();pinned=false;revision++;
+    if(!visible)return;
+    visible=false;url='';release();hideNativePopover(panel);panel.remove();
+    trigger.setAttribute('aria-expanded','false');trigger.removeAttribute('aria-controls');resetCopy();
+  }
+  function show(){
+    cancel();if(disposed||visible)return;
+    const next=resolve();if(!next||!anchor.isConnected||!view)return;
+    url=next;visible=true;revision++;address.href=url;address.title=url;addressText.textContent=url;
+    resetCopy();trigger.setAttribute('aria-expanded','true');trigger.setAttribute('aria-controls',panel.id);
+    panel.style.visibility='hidden';host.append(panel);
+    try{
+      showNativePopover(panel);
+      const binding=observeAnchoredPosition({anchor,panel,content,align:'center',placement:'top',tokenPrefix:'dropdown-menu',scrollBehavior:'dismiss',
+        onDismiss:close,onPosition(position){if(!visible)return;Object.assign(panel.style,{left:position.left+'px',top:position.top+'px',width:position.width+'px',height:position.height+'px',maxHeight:position.maxHeight+'px',visibility:'visible'});panel.style.setProperty('--palm-anchored-content-max-height',position.contentMaxHeight+'px');}});
+      if(!visible){binding.destroy();return;}positioner=binding;
+      document.addEventListener('pointerdown',dismiss,true);document.addEventListener('focusin',dismiss,true);document.addEventListener('keydown',key,true);
+    }catch(error){close();throw error;}
+  }
+  function enter(event:PointerEvent){if(event.pointerType!=='mouse')return;cancel();if(!visible&&resolve())timer=setTimeout(show,180);}
+  function leave(event:PointerEvent){if(event.pointerType!=='mouse')return;cancel();if(visible&&!pinned)timer=setTimeout(()=>{if(!anchor.matches(':focus-visible')&&!panel.contains(document.activeElement))close();},240);}
+  function focus(){if(anchor.matches(':focus-visible')&&resolve())show();}
+  function toggle(){cancel();if(pinned)close();else{show();pinned=visible;}}
+  function click(event:MouseEvent){close();options.onClick?.(event);}
+  async function copyAddress(){
+    if(!visible||!url)return;
+    const ticket=revision,value=url;let success=false;
+    try{const clipboard=view?.navigator.clipboard;if(!clipboard)throw Error('Clipboard unavailable');await clipboard.writeText(value);success=true;}catch{/* Report failure in the live region. */}
+    if(disposed||!visible||revision!==ticket||url!==value)return;
+    copy.replaceChildren(icon(document,success?'check':'copy'));
+    status.className=success?'palm-ui-link-preview__sr-only':'';status.textContent=messages()[success?'copied':'copyError'];
+    positioner?.update();
+  }
+  function optionalAttr(el:Element,key:string,value:string|undefined){if(value===undefined)el.removeAttribute(key);else el.setAttribute(key,value);}
+  function render(){
+    const labels=messages();
+    anchor.setAttribute('href',options.href);optionalAttr(anchor,'target',options.target);optionalAttr(anchor,'rel',resolveLinkRel(options.target,options.rel));
+    anchor.dataset.variant=options.variant??'accent';anchor.dataset.underline=options.underline??'always';anchor.dataset.underlineStyle=options.underlineStyle??'solid';
+    const children:Node[]=[];
+    if(options.renderLeading){const leading=make('span','palm-ui-link__icon palm-ui-link__icon--leading');leading.setAttribute('aria-hidden','true');leading.append(options.renderLeading(document));children.push(leading);}
+    label.textContent=options.text;children.push(label);
+    if(options.external||options.renderTrailing){const trailing=make('span','palm-ui-link__icon palm-ui-link__icon--trailing');trailing.setAttribute('aria-hidden','true');trailing.append(options.renderTrailing?.(document)??icon(document,'arrow'));children.push(trailing);}
+    anchor.replaceChildren(...children);
+    trigger.setAttribute('aria-label',labels.preview);trigger.setAttribute('aria-expanded',String(visible));copy.setAttribute('aria-label',labels.copy);panel.setAttribute('aria-label',labels.preview);
+    if(resolve()){if(trigger.parentNode!==host)host.insertBefore(trigger,anchor);}else{close();trigger.remove();}
+  }
+  const hover=[anchor,trigger,panel] as const;
+  for(const element of hover){element.addEventListener('pointerenter',enter);element.addEventListener('pointerleave',leave);}
+  anchor.addEventListener('focus',focus);anchor.addEventListener('click',click);trigger.addEventListener('click',toggle);copy.addEventListener('click',copyAddress);
+  host.append(anchor);
+  try{render();}catch(error){destroy();throw error;}
+  function destroy(){if(disposed)return;disposed=true;close();for(const element of hover){element.removeEventListener('pointerenter',enter);element.removeEventListener('pointerleave',leave);}anchor.removeEventListener('focus',focus);anchor.removeEventListener('click',click);trigger.removeEventListener('click',toggle);copy.removeEventListener('click',copyAddress);anchor.remove();trigger.remove();panel.remove();}
+  return {element:anchor,get open(){return visible;},update(next){if(disposed)return;const previous=resolve();options={...options,...next};if(previous!==resolve())close();render();if(visible)positioner?.update();},close,destroy};
+}

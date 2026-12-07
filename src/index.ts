@@ -12,3 +12,6 @@ export { nextMenuIndex, menuItems, focusMenuItem } from './menu-navigation.js';
 export type { MenuNavigationKey } from './menu-navigation.js';
 export { mountDropdownMenu } from './menu.js';
 export type { MenuItem, MenuGroup, MenuOptions, MenuTriggerOptions, MenuState, MenuBinding } from './menu.js';
+
+export * from './link-model.js';
+export * from './link.js';

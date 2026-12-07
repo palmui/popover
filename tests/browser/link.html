@@ -1,0 +1,5 @@
+<!doctype html><html lang="en" data-palm-theme="midnight"><head><meta charset="utf-8"><title>Link contracts</title></head><body><main id="host" style="padding:80px"><span id="keep">Keep</span></main><button id="outside">Outside</button><script type="module">
+import {mountLink} from '../../dist/index.js';import '@palmui/tokens/palm.css';import '../../styles/link-preview.css';
+const link=mountLink(document.querySelector('#host'),{href:'/docs?x=1',text:'Documentation',target:'_blank',rel:'nofollow opener',external:true,preview:true,previewLabels:{preview:'Preview',copy:'Copy',copied:'Copied',copyError:'Copy failed'}});
+window.api={link};document.body.dataset.ready='true';
+</script></body></html>

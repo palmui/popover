@@ -13,7 +13,8 @@
     "styles",
     "src",
     "README.md",
-    "LICENSE"
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
   ],
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -26,7 +27,8 @@
     "./styles.css": "./styles/index.css",
     "./popover.css": "./styles/popover.css",
     "./tooltip.css": "./styles/tooltip.css",
-    "./dropdown-menu.css": "./styles/dropdown-menu.css"
+    "./dropdown-menu.css": "./styles/dropdown-menu.css",
+    "./link-preview.css": "./styles/link-preview.css"
   },
   "sideEffects": [
     "**/*.css"
