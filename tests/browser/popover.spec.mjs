@@ -307,3 +307,27 @@ for (const mode of ['open','closed']) {
   expect(result).toEqual({innerChanged:true,outerChanged:true,ignored:true,stopped:true,dismissed:true});
  });
 }
+
+for (const mode of ['open','closed']) {
+ test('tooltip tracks non-composed shadow scrolling and restores its description on dispose in '+mode+' roots',async({page})=>{
+  const result=await page.evaluate(async mode=>{
+   const {mountTooltip}=await import('/dist/index.js');
+   const outer=document.createElement('div');outer.style.cssText='position:fixed;left:24px;top:24px;width:300px';document.body.append(outer);
+   const inner=document.createElement('div');outer.attachShadow({mode:'closed'}).append(inner);
+   const root=inner.attachShadow({mode}),scroll=document.createElement('div'),space=document.createElement('div'),anchor=document.createElement('button');
+   scroll.style.cssText='height:240px;overflow:auto';space.style.cssText='height:500px;padding-top:100px';anchor.textContent='Tip';anchor.setAttribute('aria-describedby','existing');
+   space.append(anchor);scroll.append(space);root.append(scroll);
+   const binding=mountTooltip(anchor,{text:'Help',openDelay:0,closeDelay:0});
+   const frames=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+   try {
+    anchor.focus();await frames();const popup=root.querySelector('[role=tooltip]'),before=parseFloat(popup.style.top);
+    const opened=popup.matches(':popover-open'),local=root.getElementById(popup.id)===popup;
+    scroll.scrollTop=25;await frames();const moved=Math.abs(parseFloat(popup.style.top)-before)>10;
+    anchor.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,composed:true,cancelable:true}));
+    const closed=!popup.matches(':popover-open');binding.dispose();
+    return {opened,local,moved,closed,removed:!popup.isConnected,description:anchor.getAttribute('aria-describedby')};
+   }finally{binding.dispose();outer.remove();}
+  },mode);
+  expect(result).toEqual({opened:true,local:true,moved:true,closed:true,removed:true,description:'existing'});
+ });
+}

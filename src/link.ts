@@ -1,3 +1,4 @@
+import { listenOutsideInteraction, type Cleanup } from '@palmui/core';
 import { observeAnchoredPosition, showNativePopover, hideNativePopover, type Positioner } from './positioner.js';
 import { linkPreviewLabels, resolveLinkRel, resolveLinkPreviewAddress, type LinkProps } from './link-model.js';
 
@@ -35,7 +36,7 @@ export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLink
   const anchor=make('a','palm-ui-link'),label=make('span','palm-ui-link__label');
   const trigger=make('button','palm-ui-link-preview__trigger');trigger.type='button';trigger.append(icon(document,'link'));
   const panel=make('span','palm-ui-link-preview__popup');panel.setAttribute('popover','manual');panel.setAttribute('role','group');
-  do{panel.id='palm-link-preview-'+(++sequence);}while(document.getElementById(panel.id));
+  do{panel.id='palm-link-preview-'+(++sequence);}while((host.getRootNode() as Document|ShadowRoot).getElementById(panel.id));
   const content=make('span','palm-ui-link-preview__content'),row=make('span','palm-ui-link-preview__row');
   const address=make('a','palm-ui-link-preview__address'),addressText=make('span','palm-ui-link-preview__text');
   address.target='_blank';address.rel='noopener';address.append(icon(document,'world'),addressText,icon(document,'arrow'));
@@ -43,20 +44,19 @@ export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLink
   const status=make('span','palm-ui-link-preview__sr-only');status.setAttribute('role','status');
   row.append(address,copy);content.append(row,status);panel.append(content);
   let options={...initial},url='',visible=false,pinned=false,disposed=false,revision=0;
-  let timer:ReturnType<typeof setTimeout>|undefined,positioner:Positioner|undefined;
+  let timer:ReturnType<typeof setTimeout>|undefined,positioner:Positioner|undefined,stopOutside:Cleanup|undefined;
   const messages=()=>({...linkPreviewLabels,...options.previewLabels});
   const resolve=()=>options.preview?resolveLinkPreviewAddress(options.href,document.baseURI):'';
   function cancel(){if(timer!==undefined)clearTimeout(timer);timer=undefined;}
   function resetCopy(){copy.replaceChildren(icon(document,'copy'));status.className='palm-ui-link-preview__sr-only';status.textContent='';}
-  function dismiss(event:Event){if(![anchor,trigger,panel].some(el=>event.composedPath().includes(el)))close();}
   function key(event:KeyboardEvent){
     if(event.key!=='Escape'||!visible||event.defaultPrevented)return;
     event.preventDefault();event.stopPropagation();
-    const restore=panel.contains(document.activeElement);
+    const restore=panel.contains((panel.getRootNode() as Document|ShadowRoot).activeElement);
     if(restore)(trigger.getClientRects().length?trigger:anchor).focus({preventScroll:true});
     close();
   }
-  function release(){positioner?.destroy();positioner=undefined;document.removeEventListener('pointerdown',dismiss,true);document.removeEventListener('focusin',dismiss,true);document.removeEventListener('keydown',key,true);}
+  function release(){const position=positioner,outside=stopOutside;positioner=undefined;stopOutside=undefined;try{position?.destroy();}finally{try{outside?.();}finally{document.removeEventListener('keydown',key,true);}}}
   function close(){
     cancel();pinned=false;revision++;
     if(!visible)return;
@@ -74,11 +74,11 @@ export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLink
       const binding=observeAnchoredPosition({anchor,panel,content,align:'center',placement:'top',tokenPrefix:'dropdown-menu',scrollBehavior:'dismiss',
         onDismiss:close,onPosition(position){if(!visible)return;Object.assign(panel.style,{left:position.left+'px',top:position.top+'px',width:position.width+'px',height:position.height+'px',maxHeight:position.maxHeight+'px',visibility:'visible'});panel.style.setProperty('--palm-anchored-content-max-height',position.contentMaxHeight+'px');}});
       if(!visible){binding.destroy();return;}positioner=binding;
-      document.addEventListener('pointerdown',dismiss,true);document.addEventListener('focusin',dismiss,true);document.addEventListener('keydown',key,true);
+      stopOutside=listenOutsideInteraction([anchor,trigger,panel],close);document.addEventListener('keydown',key,true);
     }catch(error){close();throw error;}
   }
   function enter(event:PointerEvent){if(event.pointerType!=='mouse')return;cancel();if(!visible&&resolve())timer=setTimeout(show,180);}
-  function leave(event:PointerEvent){if(event.pointerType!=='mouse')return;cancel();if(visible&&!pinned)timer=setTimeout(()=>{if(!anchor.matches(':focus-visible')&&!panel.contains(document.activeElement))close();},240);}
+  function leave(event:PointerEvent){if(event.pointerType!=='mouse')return;cancel();if(visible&&!pinned)timer=setTimeout(()=>{if(!anchor.matches(':focus-visible')&&!panel.contains((panel.getRootNode() as Document|ShadowRoot).activeElement))close();},240);}
   function focus(){if(anchor.matches(':focus-visible')&&resolve())show();}
   function toggle(){cancel();if(pinned)close();else{show();pinned=visible;}}
   function click(event:MouseEvent){close();options.onClick?.(event);}

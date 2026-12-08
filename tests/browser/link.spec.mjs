@@ -19,3 +19,29 @@ test('preview excludes unsupported protocols, copies the actual URL and cleans u
  await page.evaluate(()=>{window.api.link.destroy();window.api.link.destroy();});
  await expect(anchor).toHaveCount(0);await expect(popup).toHaveCount(0);await expect(page.locator('#keep')).toHaveText('Keep');
 });
+
+for(const mode of ['open','closed']){
+ test('link preview retains internal focus and dismisses outside in '+mode+' nested shadow roots',async({page})=>{
+  const result=await page.evaluate(async mode=>{
+   const {mountLink}=await import('/dist/index.js');
+   const outer=document.createElement('div');outer.style.cssText='position:fixed;top:100px;left:24px;width:300px';document.body.append(outer);
+   const inner=document.createElement('div');outer.attachShadow({mode:'closed'}).append(inner);
+   const root=inner.attachShadow({mode}),host=document.createElement('div'),sibling=document.createElement('button');
+   sibling.textContent='Other';root.append(host,sibling);
+   const link=mountLink(host,{href:'/docs',text:'Docs',preview:true});
+   const trigger=host.querySelector('button'),pointer=target=>target.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,composed:true}));
+   try{
+    trigger.click();const opened=link.open;
+    const panel=host.querySelector('[role=group]'),copy=panel.querySelector('button');
+    pointer(copy);copy.focus();const inside=link.open&&root.activeElement===copy;
+    copy.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,composed:true,cancelable:true}));
+    const restored=!link.open&&root.activeElement===trigger;
+    trigger.click();pointer(sibling);const siblingClosed=!link.open;
+    trigger.click();pointer(document.body);const documentClosed=!link.open;
+    trigger.click();host.querySelector('[role=group] button').focus();sibling.focus();const focusClosed=!link.open;
+    return {opened,inside,restored,siblingClosed,documentClosed,focusClosed};
+   }finally{link.destroy();outer.remove();}
+  },mode);
+  expect(result).toEqual({opened:true,inside:true,restored:true,siblingClosed:true,documentClosed:true,focusClosed:true});
+ });
+}

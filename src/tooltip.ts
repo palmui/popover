@@ -1,3 +1,4 @@
+import { listenToViewport, type Cleanup } from '@palmui/core'
 import { tooltipPosition } from './geometry.js'
 import type { TooltipBinding, TooltipOptions } from './tooltip.types.js'
 
@@ -32,7 +33,7 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
   const popup = document.createElement('span')
   const content = document.createElement('span')
   let id: string
-  do { id = `palm-ui-tooltip-${++nextId}` } while (document.getElementById(id))
+  do { id = `palm-ui-tooltip-${++nextId}` } while ((element.getRootNode() as Document | ShadowRoot).getElementById(id))
   popup.id = id
   popup.className = 'palm-ui-tooltip'
   popup.setAttribute('role', 'tooltip')
@@ -52,6 +53,7 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
   let frame: number | undefined
   const resize = view.ResizeObserver ? new view.ResizeObserver(schedulePosition) : undefined
   let disposed = false
+  let stopViewport: Cleanup | undefined
 
   function enabled() {
     return !!options.text && !options.disabled && !element.matches(':disabled, [aria-disabled="true"]')
@@ -112,10 +114,7 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
       resize?.observe(element)
       resize?.observe(popup)
       document.addEventListener('keydown', onEscape, true)
-      view.addEventListener('resize', schedulePosition)
-      view.addEventListener('scroll', schedulePosition, true)
-      view.visualViewport?.addEventListener('resize', schedulePosition)
-      view.visualViewport?.addEventListener('scroll', schedulePosition)
+      stopViewport = listenToViewport(view, schedulePosition, schedulePosition, schedulePosition, [element])
     } else {
       popupHovered = false
       if (popup.matches(':popover-open')) popup.hidePopover?.()
@@ -123,10 +122,8 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
       popup.style.visibility = 'hidden'
       resize?.disconnect()
       document.removeEventListener('keydown', onEscape, true)
-      view.removeEventListener('resize', schedulePosition)
-      view.removeEventListener('scroll', schedulePosition, true)
-      view.visualViewport?.removeEventListener('resize', schedulePosition)
-      view.visualViewport?.removeEventListener('scroll', schedulePosition)
+      stopViewport?.()
+      stopViewport = undefined
       if (frame !== undefined) view.cancelAnimationFrame(frame)
       frame = undefined
     }
