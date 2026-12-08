@@ -51,7 +51,14 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     trigger.setAttribute('aria-haspopup','menu');trigger.setAttribute('aria-expanded',String(anchor===trigger));
     if(anchor===trigger)trigger.setAttribute('aria-controls',menuId);else trigger.removeAttribute('aria-controls');
   }
-  function publish(){for(const trigger of triggers.keys())syncTrigger(trigger);store.setSnapshot(Object.freeze({open:anchor!==null,trigger:anchor}));}
+  function publish(){
+    // Binding initializes each trigger. A menu transition affects only the
+    // previously published trigger and the new anchor, even in a large table.
+    const previous=store.getSnapshot().trigger;
+    if(previous&&previous!==anchor&&triggers.has(previous))syncTrigger(previous);
+    if(anchor&&triggers.has(anchor))syncTrigger(anchor);
+    store.setSnapshot(Object.freeze({open:anchor!==null,trigger:anchor}));
+  }
   function render(groups:readonly MenuGroup[]){
     const previous=document.activeElement,wasFocused=panel.contains(previous);
     const previousItem=previous instanceof view!.HTMLButtonElement?records.get(previous):undefined;

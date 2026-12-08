@@ -154,3 +154,29 @@ test('a synchronous subscriber may reopen the popover without obsolete close not
  await expect(page.locator('#panel > span[aria-hidden=true]')).toHaveCount(1);
  await page.evaluate(()=>window.popover.destroy());
 });
+
+test('shared dropdown updates only its active and previous triggers',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const result=await page.evaluate(()=>{
+   const menu=window.menu,first=document.getElementById('menu-trigger'),second=document.getElementById('menu-second');
+   const container=document.createElement('div');document.body.append(container);
+   const fragment=document.createDocumentFragment(),buttons=[];
+   for(let i=0;i<1000;i++){const button=document.createElement('button');button.textContent='Other '+i;fragment.append(button);buttons.push(button);}
+   container.append(fragment);
+   const release=buttons.map(button=>menu.bindTrigger(button,{contextOnly:true}));
+   const observer=new MutationObserver(()=>{});
+   observer.observe(container,{subtree:true,attributes:true});
+   const transitions=[];
+   menu.open(first);transitions.push([first.getAttribute('aria-expanded'),second.getAttribute('aria-expanded')]);
+   menu.open(second);transitions.push([first.getAttribute('aria-expanded'),second.getAttribute('aria-expanded')]);
+   menu.close(false);transitions.push([first.getAttribute('aria-expanded'),second.getAttribute('aria-expanded')]);
+   const untouched=observer.takeRecords().length;
+   const closed=buttons.every(button=>button.getAttribute('aria-expanded')==='false'&&!button.hasAttribute('aria-controls'));
+   observer.disconnect();
+   for(const detach of release)detach();
+   const restored=buttons.every(button=>!button.hasAttribute('aria-expanded')&&!button.id);
+   container.remove();
+   return {untouched,closed,restored,transitions};
+ });
+ expect(result).toEqual({untouched:0,closed:true,restored:true,transitions:[['true','false'],['false','true'],['false','false']]});
+});
