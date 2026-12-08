@@ -117,3 +117,40 @@ test('native popup closing is inert, restores focus, and cannot hide a reopened 
  await page.evaluate(()=>window.popover.destroy());
  await expect(panel).not.toHaveAttribute('data-palm-popup-closing');
 });
+
+test('offscreen popover dismisses on initial measurement and releases its positioning ruler',async({page})=>{
+ await page.evaluate(()=>{
+   document.getElementById('root').style.marginTop='-2000px';
+   window.popover.show();
+ });
+ const trigger=page.locator('#trigger'),panel=page.locator('#panel');
+ await expect(trigger).toHaveAttribute('aria-expanded','false');
+ await expect(panel).toBeHidden();
+ await expect(panel.locator(':scope > span[aria-hidden=true]')).toHaveCount(0);
+ await page.evaluate(()=>{
+   document.getElementById('root').style.marginTop='100px';
+   window.popover.show();
+ });
+ await expect(panel).toBeVisible();
+ await expect(panel.locator(':scope > span[aria-hidden=true]')).toHaveCount(1);
+ await page.evaluate(()=>window.popover.destroy());
+ await expect(panel.locator(':scope > span[aria-hidden=true]')).toHaveCount(0);
+});
+test('a synchronous subscriber may reopen the popover without obsolete close notification',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await page.evaluate(()=>{
+   window.changes=[];
+   window.popover.update({onOpenChange:open=>window.changes.push(open)});
+   window.popover.show();
+   let reopen=true;
+   window.popover.subscribe(()=>{
+     if(reopen&&!window.popover.getSnapshot().open){reopen=false;window.popover.show();}
+   });
+   window.popover.close();
+ });
+ await expect(page.locator('#panel')).toBeVisible();
+ await expect(page.locator('#trigger')).toHaveAttribute('aria-expanded','true');
+ expect(await page.evaluate(()=>window.changes)).toEqual([true,true]);
+ await expect(page.locator('#panel > span[aria-hidden=true]')).toHaveCount(1);
+ await page.evaluate(()=>window.popover.destroy());
+});

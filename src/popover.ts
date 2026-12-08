@@ -36,6 +36,7 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
   const store = createStore<PopoverState>(Object.freeze({ open: false }));
   let options = { ...initial };
   let positioner: Positioner | undefined, outside: Cleanup | undefined, disposed = false;
+  let revision = 0, positionRevision = 0;
   const saved = new Map<Element, Map<string, string | null>>();
   const motion = createPopupExit(panel, 'palm-ui-popover-native-leave');
   function own(element: Element, name: string, value: string | null) {
@@ -51,43 +52,58 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
     panel.style.setProperty('--palm-anchored-content-max-height', `${position.contentMaxHeight}px`);
     panel.style.visibility = 'visible'; panel.dataset.placement = position.placement;
   }
-  function release() { positioner?.destroy(); positioner = undefined; outside?.(); outside = undefined; }
+  function release() {
+    positionRevision++;
+    const previous = positioner, removeOutside = outside;
+    positioner = undefined; outside = undefined;
+    try { previous?.destroy(); } finally { removeOutside?.(); }
+  }
   function position() {
     release();
     if (!store.getSnapshot().open || disposed) return;
-    positioner = observeAnchoredPosition({
+    const ticket = positionRevision;
+    const current = () => !disposed && positionRevision === ticket && store.getSnapshot().open;
+    const binding = observeAnchoredPosition({
       anchor: trigger, panel, content, align: options.align, placement: options.placement,
-      fitAvailableHeight: true, logicalAlignment: true, onPosition: apply, onDismiss: () => close(false),
+      fitAvailableHeight: true, logicalAlignment: true,
+      onPosition: value => { if (current()) apply(value); },
+      onDismiss: () => { if (current()) close(false); },
     });
-    if (store.getSnapshot().open && options.closeOnOutside !== false) outside = listenOutside(root, () => close(false));
-  }
-  function publish(open: boolean) {
-    store.setSnapshot(Object.freeze({ open }));
-    options.onOpenChange?.(open);
+    // Initial measurement may synchronously dismiss an offscreen anchor.
+    if (!current()) { binding.destroy(); return; }
+    positioner = binding;
+    if (options.closeOnOutside !== false) outside = listenOutside(root, () => { if (current()) close(false); });
   }
   function close(restoreFocus = true) {
     if (!store.getSnapshot().open) return;
+    const ticket = ++revision;
     const hadFocus = panel.contains(panel.ownerDocument.activeElement);
     release();
     motion.close(!disposed);
     trigger.setAttribute('aria-expanded', 'false'); trigger.removeAttribute('aria-controls');
-    publish(false);
-    if (restoreFocus && hadFocus && !store.getSnapshot().open) restorePopupFocus(trigger);
+    store.setSnapshot(Object.freeze({ open: false }));
+    if (ticket !== revision) return;
+    options.onOpenChange?.(false);
+    if (restoreFocus && hadFocus && !disposed && ticket === revision && !store.getSnapshot().open) restorePopupFocus(trigger);
   }
   function show() {
     if (disposed || options.disabled || trigger.matches(':disabled, [aria-disabled="true"]') || store.getSnapshot().open) return;
+    const ticket = ++revision;
+    const current = () => !disposed && ticket === revision && store.getSnapshot().open;
     motion.prepare();
     panel.hidden = false;
     panel.style.visibility = 'hidden';
     try {
       showNativePopover(panel);
+      if (disposed || ticket !== revision) return;
       trigger.setAttribute('aria-expanded', 'true'); trigger.setAttribute('aria-controls', panel.id);
       store.setSnapshot(Object.freeze({ open: true }));
+      if (!current()) return;
       position();
-      if (!store.getSnapshot().open) { release(); return; }
+      if (!current()) return;
       (options.initialFocus ? initialPopupFocus(panel, options.initialFocus) : panel).focus({ preventScroll: true });
-      options.onOpenChange?.(true);
-    } catch (error) { close(false); throw error; }
+      if (current()) options.onOpenChange?.(true);
+    } catch (error) { if (current()) close(false); throw error; }
   }
   function toggle() { if (store.getSnapshot().open) close(); else show(); }
   function click(event: MouseEvent) { if (!event.defaultPrevented) toggle(); }
@@ -124,6 +140,7 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
     destroy() {
       if (disposed) return;
       disposed = true;
+      revision++;
       try { close(false); } finally { try { motion.finish(); release(); scope.dispose(); } finally { store.destroy(); } }
     },
   };
