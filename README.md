@@ -19,15 +19,15 @@ Given a connected button with id `help`:
 ```ts
 import { mountTooltip } from '@palmui/popover';
 
-const dispose = mountTooltip(document.querySelector<HTMLElement>('#help')!, {
+const tooltip = mountTooltip(document.querySelector<HTMLElement>('#help')!, {
   text: 'Save changes', placement: 'top',
 });
-dispose();
+// On teardown: tooltip.dispose();
 ```
 
 ## API overview
 
-`anchoredPosition` and `tooltipPosition` compute viewport geometry. `observeAnchoredPosition` observes an already shown caller-owned panel and reports position, without rendering its markup. `mountPopover({root,trigger,panel,content})` enhances native markup, handling trigger activation, Escape, outside dismissal, initial/return focus and cleanup; provide accessible labels and your own content. `mountTooltip(element, options)` owns its plain-text tooltip, preserves existing aria-describedby IDs and releases resources on dispose. `mountDropdownMenu(host, options)` creates a native menu panel with multiple trigger bindings, optional context activation, accessible item/group roles, keyboard navigation and focus restoration. Bind each trigger with `bindTrigger(trigger, { context, contextOnly })`; its cleanup restores attributes. Labels and shortcuts are plain text. `nextMenuIndex`, `menuItems` and `focusMenuItem` are also available for custom menus.
+`anchoredPosition` and `tooltipPosition` compute viewport geometry. `observeAnchoredPosition` observes an already shown caller-owned panel and reports position, without rendering its markup. `mountPopover({root,trigger,panel,content})` enhances native markup, handling trigger activation, Escape, outside dismissal, initial/return focus and cleanup; provide accessible labels and your own content. `mountTooltip(element, options)` owns its plain-text tooltip, preserves existing aria-describedby IDs and returns `update(value)` and `dispose()`; disposal releases resources. `mountDropdownMenu(host, options)` creates a native menu panel with multiple trigger bindings, optional context activation, accessible item/group roles, keyboard navigation and focus restoration. Bind each trigger with `bindTrigger(trigger, { context, contextOnly })`; its cleanup restores attributes. Labels and shortcuts are plain text. `nextMenuIndex`, `menuItems` and `focusMenuItem` are also available for custom menus.
 
 ### Link preview
 
