@@ -98,11 +98,12 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
   }
   try {
     mounted.add(root); scope.add(() => { mounted.delete(root); });
-    for (const [element, names] of [[panel, ['style','hidden','data-placement','id','popover','role','tabindex']], [trigger,['aria-expanded','aria-controls','aria-haspopup']]] as const) {
+    for (const [element, names] of [[panel, ['style','hidden','data-placement','id','popover','role','tabindex','data-palm-native-motion']], [trigger,['aria-expanded','aria-controls','aria-haspopup']]] as const) {
       for (const name of names) own(element, name, element.getAttribute(name));
     }
     scope.add(() => { for (const [element, attrs] of saved) for (const [name, value] of attrs) { if (value === null) element.removeAttribute(name); else element.setAttribute(name, value); } });
     if (!panel.id) { do { panel.id = 'palm-ui-popover-' + ++sequence; } while (panel.ownerDocument.getElementById(panel.id) !== panel); }
+    own(panel, 'data-palm-native-motion', '');
     panel.setAttribute('popover', 'manual'); panel.setAttribute('role', panel.getAttribute('role') ?? 'dialog');
     if (!panel.hasAttribute('tabindex')) panel.tabIndex = -1;
     panel.hidden = true; trigger.setAttribute('aria-haspopup', 'dialog'); trigger.setAttribute('aria-expanded', 'false'); trigger.removeAttribute('aria-controls');

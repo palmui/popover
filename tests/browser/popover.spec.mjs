@@ -57,3 +57,30 @@ test('native dropdown renders optional decorative icons without changing accessi
  await page.locator('#menu-trigger').click();
  await expect(edit.locator('.palm-ui-dropdown-menu__icon')).toHaveCount(1);
 });
+
+test('native popover and dropdown reveal use theme motion tokens and reduced-motion bypass',async({page})=>{
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ await page.evaluate(()=>{document.documentElement.style.setProperty('--palm-motion-duration-fast','1000ms');document.documentElement.style.setProperty('--palm-motion-duration-normal','1000ms');window.popover.show();});
+ const panel=page.locator('#panel');
+ await expect(panel).toBeVisible();
+ const frames=await panel.evaluate(el=>el.getAnimations().flatMap(animation=>animation.effect.getKeyframes()));
+ expect(frames.some(frame=>frame.clipPath&&frame.opacity!==undefined)).toBe(true);
+ await page.keyboard.press('Escape');
+ await expect(panel).toBeHidden();
+ await page.evaluate(()=>window.menu.open(document.getElementById('menu-trigger')));
+ const menu=page.getByRole('menu');
+ await expect(menu).toBeVisible();
+ const menuFrames=await menu.evaluate(el=>el.getAnimations().flatMap(animation=>animation.effect.getKeyframes()));
+ expect(menuFrames.some(frame=>frame.clipPath&&frame.opacity!==undefined)).toBe(true);
+ await page.keyboard.press('Escape');await expect(menu).toBeHidden();
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await page.evaluate(()=>window.popover.show());await expect(panel).toBeVisible();
+ expect(await panel.evaluate(el=>getComputedStyle(el).animationName)).toBe('none');
+ await page.keyboard.press('Escape');
+ await page.evaluate(()=>window.menu.open(document.getElementById('menu-trigger')));
+ await expect(menu).toBeVisible();
+ expect(await menu.evaluate(el=>getComputedStyle(el).animationName)).toBe('none');
+ await page.keyboard.press('Escape');
+ await page.evaluate(()=>window.popover.destroy());
+ await expect(panel).not.toHaveAttribute('data-palm-native-motion');
+});

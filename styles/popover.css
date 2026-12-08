@@ -75,7 +75,15 @@
 .palm-ui-popover__panel[data-placement="left"] { --palm-ui-popover-clip: inset(0 0 0 10% round var(--palm-popover-radius)); }
 .palm-ui-popover__panel[data-placement="right"] { --palm-ui-popover-clip: inset(0 10% 0 0 round var(--palm-popover-radius)); }
 
+@keyframes palm-ui-popover-native-enter {
+  from { opacity: 0; clip-path: var(--palm-ui-popover-clip); }
+  to { opacity: 1; clip-path: inset(0 round var(--palm-popover-radius)); }
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .palm-ui-popover__panel[data-palm-native-motion]:popover-open {
+    animation: palm-ui-popover-native-enter var(--palm-motion-duration-fast) var(--palm-motion-easing-standard);
+  }
   .palm-ui-popover-motion-enter-active, .palm-ui-popover-motion-leave-active {
     clip-path: inset(0 round var(--palm-popover-radius));
     transition: opacity var(--palm-motion-duration-fast) var(--palm-motion-easing-standard),
