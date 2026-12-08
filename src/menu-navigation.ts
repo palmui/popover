@@ -12,7 +12,7 @@ export function menuItems(container:HTMLElement):HTMLButtonElement[] {
 }
 export function focusMenuItem(container:HTMLElement,key:MenuNavigationKey):boolean {
   const items=menuItems(container);
-  const index=items.indexOf(container.ownerDocument.activeElement as HTMLButtonElement);
+  const index=items.indexOf((container.getRootNode() as Document|ShadowRoot).activeElement as HTMLButtonElement);
   const target=items[nextMenuIndex(items.length,index,key)];
   if(!target)return false;
   target.focus();return true;

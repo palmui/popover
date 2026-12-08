@@ -250,3 +250,32 @@ test('closed nested shadow trees distinguish internal interaction, shadow siblin
  });
  expect(result).toEqual({focused:true,internal:true,siblingClosed:true,outerClosed:true,documentClosed:true,restored:true});
 });
+
+for (const mode of ['open','closed']) {
+ test('dropdown retains keyboard focus and distinguishes outside events in '+mode+' nested shadow roots',async({page})=>{
+  const result=await page.evaluate(async mode=>{
+   const {mountDropdownMenu}=await import('/dist/index.js');
+   const outer=document.createElement('div');document.body.prepend(outer);
+   const enclosing=outer.attachShadow({mode:'closed'}),inner=document.createElement('div');enclosing.append(inner);
+   const root=inner.attachShadow({mode}),style=document.createElement('style');style.textContent='.palm-ui-dropdown-menu{position:fixed;inset:auto;margin:0}.palm-ui-dropdown-menu__item{display:block}';
+   const trigger=document.createElement('button'),host=document.createElement('div'),sibling=document.createElement('button');
+   trigger.textContent='Menu';sibling.textContent='Outside';root.append(style,trigger,host,sibling);
+   const groups=[{id:'g',items:[{id:'first',label:'First'},{id:'second',label:'Second'}]}];
+   const menu=mountDropdownMenu(host,{groups});menu.bindTrigger(trigger);
+   const pointer=target=>target.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,composed:true}));
+   try {
+    menu.open(trigger);const first=root.activeElement?.textContent;
+    root.activeElement?.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',bubbles:true,composed:true}));
+    const second=root.activeElement?.textContent;
+    pointer(root.activeElement);const inside=menu.isOpenFor(trigger);
+    menu.update({groups:[{id:'g',items:[{id:'first',label:'First'},{id:'second',label:'Updated'}]}]});
+    const retained=root.activeElement?.textContent;
+    pointer(sibling);const siblingClosed=!menu.isOpenFor(trigger);
+    menu.open(trigger);pointer(document.body);const documentClosed=!menu.isOpenFor(trigger);
+    menu.open(trigger);sibling.focus();const focusClosed=!menu.isOpenFor(trigger);
+    return {first,second,inside,retained,siblingClosed,documentClosed,focusClosed};
+   } finally {menu.destroy();outer.remove();}
+  },mode);
+  expect(result).toEqual({first:'First',second:'Second',inside:true,retained:'Updated',siblingClosed:true,documentClosed:true,focusClosed:true});
+ });
+}

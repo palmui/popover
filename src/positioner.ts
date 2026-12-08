@@ -1,4 +1,4 @@
-import { createCleanupScope, listenToViewport, observeAnchorVisibility, viewportBounds, type Cleanup } from '@palmui/core';
+import { createCleanupScope, listenToViewport, observeAnchorVisibility, viewportBounds, type Cleanup, listenOutsideInteraction } from '@palmui/core';
 import { anchoredPosition, anchorVisible, type Alignment, type Placement, type Point, type Position } from './geometry.js';
 
 export interface PositionerOptions {
@@ -87,27 +87,5 @@ export function observeAnchoredPosition(options: PositionerOptions): Positioner 
   return { update, destroy: scope.dispose };
 }
 export function listenOutside(root: HTMLElement, callback: (event: Event) => void, focus = true): Cleanup {
-  const scope = createCleanupScope();
-  // Outside a closed shadow root, composedPath intentionally omits its
-  // internal elements. Each enclosing tree checks its own visible boundary;
-  // the innermost listener still distinguishes the actual popup from siblings.
-  let boundary: Element = root;
-  try {
-    for (;;) {
-      const current = boundary;
-      const tree = current.getRootNode() as Document | ShadowRoot;
-      const listener = (event: Event) => {
-        if (!scope.disposed && root.isConnected && !event.composedPath().includes(current)) callback(event);
-      };
-      tree.addEventListener('pointerdown', listener, true);
-      scope.add(() => tree.removeEventListener('pointerdown', listener, true));
-      if (focus) {
-        tree.addEventListener('focusin', listener, true);
-        scope.add(() => tree.removeEventListener('focusin', listener, true));
-      }
-      if (!('host' in tree)) break;
-      boundary = tree.host;
-    }
-  } catch (error) { scope.dispose(); throw error; }
-  return scope.dispose;
+  return listenOutsideInteraction([root], callback, focus);
 }

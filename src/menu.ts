@@ -1,4 +1,4 @@
-import { createCleanupScope, createStore, type Cleanup, type ReadableStore } from '@palmui/core';
+import { createCleanupScope, createStore, listenOutsideInteraction, type Cleanup, type ReadableStore } from '@palmui/core';
 import { observeAnchoredPosition, showNativePopover, type Positioner } from './positioner.js';
 import { focusMenuItem, menuItems, type MenuNavigationKey } from './menu-navigation.js';
 import { restorePopupFocus } from './focus.js';
@@ -40,8 +40,9 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
   const triggers=new Map<HTMLElement,Cleanup>();
   let options={...initial},disposed=false,positioner:Positioner|undefined,anchor:HTMLElement|null=null,point:Point|null=null;
   let records=new Map<HTMLButtonElement,MenuItem>();
+  let stopOutside:Cleanup|undefined;
   const element=<K extends keyof HTMLElementTagNameMap>(tag:K,cls='')=>{const el=document.createElement(tag);el.className=cls;return el;};
-  let menuId:string;do{menuId='palm-ui-native-menu-'+ ++sequence;}while(document.getElementById(menuId));
+  let menuId:string;do{menuId='palm-ui-native-menu-'+ ++sequence;}while((host.getRootNode() as Document|ShadowRoot).getElementById(menuId));
   const panel=element('div','palm-ui-dropdown-menu'),content=element('div','palm-ui-dropdown-menu__content');
   panel.id=menuId;panel.tabIndex=-1;panel.hidden=true;panel.setAttribute('role','menu');panel.setAttribute('popover','manual');
   panel.style.visibility='hidden';panel.append(content);
@@ -60,7 +61,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     store.setSnapshot(Object.freeze({open:anchor!==null,trigger:anchor}));
   }
   function render(groups:readonly MenuGroup[]){
-    const previous=document.activeElement,wasFocused=panel.contains(previous);
+    const previous=(panel.getRootNode() as Document|ShadowRoot).activeElement,wasFocused=panel.contains(previous);
     const previousItem=previous instanceof view!.HTMLButtonElement?records.get(previous):undefined;
     const next=new Map<HTMLButtonElement,MenuItem>(),fragment=document.createDocumentFragment();
     groups.forEach((group,index)=>{
@@ -100,7 +101,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
   }
   function close(restore=true){
     if(!anchor)return;
-    const previous=anchor;anchor=null;point=null;release();
+    const previous=anchor;anchor=null;point=null;stopOutside?.();stopOutside=undefined;release();
     motion.close(!disposed);
     publish();
     if(restore&&!disposed&&!anchor)restorePopupFocus(previous);
@@ -113,6 +114,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     motion.prepare();
     anchor=trigger;point=position;
     try{
+      stopOutside?.();stopOutside=listenOutsideInteraction([trigger,panel],()=>close(false));
       render(groups);panel.setAttribute('aria-label',options.label||'Действия');
       if(trigger.id)panel.setAttribute('aria-labelledby',trigger.id);else panel.removeAttribute('aria-labelledby');
       panel.hidden=false;panel.style.visibility='hidden';showNativePopover(panel);publish();place();
@@ -132,7 +134,6 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     if(!item||item.disabled||button?.disabled)return;
     const trigger=anchor;close();options.onSelect?.(item,trigger);
   }
-  function outside(event:Event){if(anchor){const path=event.composedPath();if(!path.includes(anchor)&&!path.includes(panel))close(false);}}
   function bindTrigger(trigger:HTMLElement,config:MenuTriggerOptions={}):Cleanup{
     if(disposed||trigger.ownerDocument!==document)throw new Error('Menu trigger must belong to its active document');
     if(triggers.has(trigger))throw new Error('Menu trigger is already bound');
@@ -158,7 +159,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
       if(event.key==='Escape'&&anchor===trigger){event.preventDefault();event.stopPropagation();close();return;}
       if(!config.contextOnly&&(event.key==='ArrowDown'||event.key==='ArrowUp')){if(openMenu(trigger,event.key==='ArrowUp'?'last':'first',null))event.preventDefault();}
     }
-    if(!trigger.id){let id:string;do{id=menuId+'-trigger-'+ ++sequence;}while(document.getElementById(id));trigger.id=id;}
+    if(!trigger.id){let id:string;do{id=menuId+'-trigger-'+ ++sequence;}while((trigger.getRootNode() as Document|ShadowRoot).getElementById(id));trigger.id=id;}
     if(context()&&trigger.tabIndex<0&&!trigger.hasAttribute('tabindex'))trigger.tabIndex=0;
     trigger.addEventListener('click',click);trigger.addEventListener('contextmenu',contextmenu);trigger.addEventListener('keydown',key);
     function detach(){if(!active)return;active=false;triggers.delete(trigger);if(anchor===trigger)close(false);
@@ -170,8 +171,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     mounted.add(host);scope.add(()=>mounted.delete(host));host.append(panel);scope.add(()=>panel.remove());
     scope.add(store.destroy);scope.add(release);scope.add(motion.finish);
     panel.addEventListener('keydown',onKey);panel.addEventListener('click',select);
-    document.addEventListener('pointerdown',outside,true);document.addEventListener('focusin',outside,true);
-    scope.add(()=>{panel.removeEventListener('keydown',onKey);panel.removeEventListener('click',select);document.removeEventListener('pointerdown',outside,true);document.removeEventListener('focusin',outside,true);});
+    scope.add(()=>{panel.removeEventListener('keydown',onKey);panel.removeEventListener('click',select);stopOutside?.();stopOutside=undefined;});
     scope.add(()=>{for(const detach of [...triggers.values()])detach();});
   }catch(error){scope.dispose();throw error;}
   return {
