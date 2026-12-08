@@ -87,17 +87,27 @@ export function observeAnchoredPosition(options: PositionerOptions): Positioner 
   return { update, destroy: scope.dispose };
 }
 export function listenOutside(root: HTMLElement, callback: (event: Event) => void, focus = true): Cleanup {
-  const document = root.ownerDocument;
-  let active = true;
-  const listener = (event: Event) => {
-    if (active && root.isConnected && !event.composedPath().includes(root)) callback(event);
-  };
-  document.addEventListener('pointerdown', listener, true);
-  if (focus) document.addEventListener('focusin', listener, true);
-  return () => {
-    if (!active) return;
-    active = false;
-    document.removeEventListener('pointerdown', listener, true);
-    if (focus) document.removeEventListener('focusin', listener, true);
-  };
+  const scope = createCleanupScope();
+  // Outside a closed shadow root, composedPath intentionally omits its
+  // internal elements. Each enclosing tree checks its own visible boundary;
+  // the innermost listener still distinguishes the actual popup from siblings.
+  let boundary: Element = root;
+  try {
+    for (;;) {
+      const current = boundary;
+      const tree = current.getRootNode() as Document | ShadowRoot;
+      const listener = (event: Event) => {
+        if (!scope.disposed && root.isConnected && !event.composedPath().includes(current)) callback(event);
+      };
+      tree.addEventListener('pointerdown', listener, true);
+      scope.add(() => tree.removeEventListener('pointerdown', listener, true));
+      if (focus) {
+        tree.addEventListener('focusin', listener, true);
+        scope.add(() => tree.removeEventListener('focusin', listener, true));
+      }
+      if (!('host' in tree)) break;
+      boundary = tree.host;
+    }
+  } catch (error) { scope.dispose(); throw error; }
+  return scope.dispose;
 }

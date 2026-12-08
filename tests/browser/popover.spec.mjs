@@ -220,3 +220,33 @@ test('native popover generates shadow-local IDs and restores shadow-local focus'
  await page.evaluate(()=>window.shadowPopover.destroy());
  expect(await page.evaluate(()=>window.shadowState().id)).toBe('');
 });
+
+test('closed nested shadow trees distinguish internal interaction, shadow siblings and document outside clicks',async({page})=>{
+ const result=await page.evaluate(()=>{
+   const outer=document.createElement('div');outer.style.cssText='position:fixed;top:20px;left:20px';
+   document.body.append(outer);
+   const outerTree=outer.attachShadow({mode:'closed'}),inner=document.createElement('div'),outerSibling=document.createElement('button');
+   outerTree.append(inner,outerSibling);
+   const tree=inner.attachShadow({mode:'closed'});
+   const root=document.createElement('div'),trigger=document.createElement('button'),panel=document.createElement('div'),content=document.createElement('div'),input=document.createElement('input'),sibling=document.createElement('button');
+   trigger.textContent='Trigger';sibling.textContent='Sibling';
+   panel.style.cssText='position:fixed;margin:0;padding:0';content.style.cssText='width:180px;height:60px';
+   content.append(input);panel.append(content);root.append(trigger,panel);tree.append(root,sibling);
+   const binding=window.mountPopover({root,trigger,panel,content,initialFocus:'input'});
+   const open=()=>binding.getSnapshot().open;
+   const down=element=>element.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,composed:true}));
+   try{
+     binding.show();
+     const focused=tree.activeElement===input;
+     down(input);
+     const internal=open();
+     down(sibling);const siblingClosed=!open();
+     binding.show();down(outerSibling);const outerClosed=!open();
+     binding.show();down(document.getElementById('outside'));const documentClosed=!open();
+     binding.show();input.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,composed:true}));
+     const restored=tree.activeElement===trigger&&!open();
+     return {focused,internal,siblingClosed,outerClosed,documentClosed,restored};
+   }finally{binding.destroy();outer.remove();}
+ });
+ expect(result).toEqual({focused:true,internal:true,siblingClosed:true,outerClosed:true,documentClosed:true,restored:true});
+});
