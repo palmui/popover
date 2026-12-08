@@ -2,6 +2,7 @@ import { createCleanupScope, createStore, type ReadableStore, type Cleanup } fro
 import { initialPopupFocus, restorePopupFocus, type PopupInitialFocus } from './focus.js';
 import { observeAnchoredPosition, listenOutside, showNativePopover, hideNativePopover, type Positioner } from './positioner.js';
 import type { Alignment, Placement, Position } from './geometry.js';
+import { createPopupExit } from './popup-exit.js';
 
 export interface PopoverOptions {
   root: HTMLElement;
@@ -36,6 +37,7 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
   let options = { ...initial };
   let positioner: Positioner | undefined, outside: Cleanup | undefined, disposed = false;
   const saved = new Map<Element, Map<string, string | null>>();
+  const motion = createPopupExit(panel, 'palm-ui-popover-native-leave');
   function own(element: Element, name: string, value: string | null) {
     let attributes = saved.get(element);
     if (!attributes) saved.set(element, attributes = new Map());
@@ -67,13 +69,14 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
     if (!store.getSnapshot().open) return;
     const hadFocus = panel.contains(panel.ownerDocument.activeElement);
     release();
-    hideNativePopover(panel); panel.hidden = true;
+    motion.close(!disposed);
     trigger.setAttribute('aria-expanded', 'false'); trigger.removeAttribute('aria-controls');
     publish(false);
     if (restoreFocus && hadFocus && !store.getSnapshot().open) restorePopupFocus(trigger);
   }
   function show() {
     if (disposed || options.disabled || trigger.matches(':disabled, [aria-disabled="true"]') || store.getSnapshot().open) return;
+    motion.prepare();
     panel.hidden = false;
     panel.style.visibility = 'hidden';
     try {
@@ -121,7 +124,7 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
     destroy() {
       if (disposed) return;
       disposed = true;
-      try { close(false); } finally { try { release(); scope.dispose(); } finally { store.destroy(); } }
+      try { close(false); } finally { try { motion.finish(); release(); scope.dispose(); } finally { store.destroy(); } }
     },
   };
 }

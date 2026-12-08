@@ -97,3 +97,14 @@
 }
 
 .palm-ui-dropdown-menu[hidden] { display: none !important; }
+
+@keyframes palm-ui-dropdown-menu-leave {
+  from { opacity: 1; clip-path: inset(0 round var(--palm-dropdown-menu-radius)); }
+  to { opacity: 0; clip-path: inset(var(--palm-ui-dropdown-reveal-inset) round var(--palm-dropdown-menu-radius)); }
+}
+.palm-ui-dropdown-menu[data-palm-popup-closing] { pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .palm-ui-dropdown-menu[data-palm-popup-closing]:popover-open:not(.palm-ui-dropdown-menu--animated) {
+    animation: palm-ui-dropdown-menu-leave var(--palm-motion-duration-fast) var(--palm-motion-easing-standard) both;
+  }
+}

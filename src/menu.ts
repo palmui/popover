@@ -1,8 +1,9 @@
 import { createCleanupScope, createStore, type Cleanup, type ReadableStore } from '@palmui/core';
-import { observeAnchoredPosition, showNativePopover, hideNativePopover, type Positioner } from './positioner.js';
+import { observeAnchoredPosition, showNativePopover, type Positioner } from './positioner.js';
 import { focusMenuItem, menuItems, type MenuNavigationKey } from './menu-navigation.js';
 import { restorePopupFocus } from './focus.js';
 import type { Alignment, Point } from './geometry.js';
+import { createPopupExit } from './popup-exit.js';
 
 export interface MenuItem { readonly id:string; readonly label:string; readonly shortcut?:string|undefined; readonly disabled?:boolean|undefined; readonly danger?:boolean|undefined; readonly checked?:boolean|undefined }
 export interface MenuGroup { readonly id:string; readonly label?:string|undefined; readonly items:readonly MenuItem[] }
@@ -44,6 +45,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
   const panel=element('div','palm-ui-dropdown-menu'),content=element('div','palm-ui-dropdown-menu__content');
   panel.id=menuId;panel.tabIndex=-1;panel.hidden=true;panel.setAttribute('role','menu');panel.setAttribute('popover','manual');
   panel.style.visibility='hidden';panel.append(content);
+  const motion=createPopupExit(panel,'palm-ui-dropdown-menu-leave',()=>{panel.style.visibility='hidden';});
   function groupsFor(trigger:HTMLElement){return (options.groupsFor?.(trigger)??options.groups).filter(group=>group.items.length);}
   function syncTrigger(trigger:HTMLElement){
     trigger.setAttribute('aria-haspopup','menu');trigger.setAttribute('aria-expanded',String(anchor===trigger));
@@ -92,7 +94,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
   function close(restore=true){
     if(!anchor)return;
     const previous=anchor;anchor=null;point=null;release();
-    hideNativePopover(panel);panel.hidden=true;panel.style.visibility='hidden';
+    motion.close(!disposed);
     publish();
     if(restore&&!disposed&&!anchor)restorePopupFocus(previous);
   }
@@ -101,6 +103,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     const groups=groupsFor(trigger);if(!groups.length)return false;
     if(!triggers.has(trigger))throw new Error('Bind a trigger before opening its menu');
     if(anchor&&anchor!==trigger)close(false);
+    motion.prepare();
     anchor=trigger;point=position;
     try{
       render(groups);panel.setAttribute('aria-label',options.label||'Действия');
@@ -158,7 +161,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
   }
   try{
     mounted.add(host);scope.add(()=>mounted.delete(host));host.append(panel);scope.add(()=>panel.remove());
-    scope.add(store.destroy);scope.add(release);
+    scope.add(store.destroy);scope.add(release);scope.add(motion.finish);
     panel.addEventListener('keydown',onKey);panel.addEventListener('click',select);
     document.addEventListener('pointerdown',outside,true);document.addEventListener('focusin',outside,true);
     scope.add(()=>{panel.removeEventListener('keydown',onKey);panel.removeEventListener('click',select);document.removeEventListener('pointerdown',outside,true);document.removeEventListener('focusin',outside,true);});

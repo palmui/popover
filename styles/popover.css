@@ -105,3 +105,14 @@
   .palm-ui-popover__panel { border-color: CanvasText; }
   .palm-ui-popover__panel:focus-visible { outline-color: Highlight; }
 }
+
+@keyframes palm-ui-popover-native-leave {
+  from { opacity: 1; clip-path: inset(0 round var(--palm-popover-radius)); }
+  to { opacity: 0; clip-path: var(--palm-ui-popover-clip); }
+}
+.palm-ui-popover__panel[data-palm-popup-closing] { pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .palm-ui-popover__panel[data-palm-native-motion][data-palm-popup-closing]:popover-open {
+    animation: palm-ui-popover-native-leave var(--palm-motion-duration-fast) var(--palm-motion-easing-standard) both;
+  }
+}

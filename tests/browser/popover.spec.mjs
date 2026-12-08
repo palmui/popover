@@ -84,3 +84,36 @@ test('native popover and dropdown reveal use theme motion tokens and reduced-mot
  await page.evaluate(()=>window.popover.destroy());
  await expect(panel).not.toHaveAttribute('data-palm-native-motion');
 });
+
+test('native popup closing is inert, restores focus, and cannot hide a reopened surface',async({page})=>{
+ await page.emulateMedia({reducedMotion:'no-preference'});
+ await page.evaluate(()=>{document.documentElement.style.setProperty('--palm-motion-duration-fast','500ms');window.popover.show();});
+ const panel=page.locator('#panel'),trigger=page.locator('#trigger');
+ await expect(panel).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(trigger).toHaveAttribute('aria-expanded','false');
+ await expect(trigger).toBeFocused();
+ await expect(panel).toHaveAttribute('inert','');
+ await expect(panel).toHaveAttribute('data-palm-popup-closing','');
+ await page.evaluate(()=>window.popover.show());
+ await expect(panel).not.toHaveAttribute('inert');
+ await expect(trigger).toHaveAttribute('aria-expanded','true');
+ await page.waitForTimeout(600);
+ await expect(panel).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(panel).toBeHidden();
+ await expect(panel).not.toHaveAttribute('inert');
+ await page.evaluate(()=>window.menu.open(document.getElementById('menu-trigger')));
+ const menu=page.locator('.palm-ui-dropdown-menu'),menuTrigger=page.locator('#menu-trigger');
+ await expect(menu).toBeVisible();
+ await page.keyboard.press('Escape');
+ await expect(menuTrigger).toBeFocused();
+ await expect(menu).toHaveAttribute('inert','');
+ await page.evaluate(()=>window.menu.open(document.getElementById('menu-trigger')));
+ await expect(menu).not.toHaveAttribute('inert');
+ await page.waitForTimeout(600);await expect(menu).toBeVisible();
+ await page.keyboard.press('Escape');
+ await page.evaluate(()=>window.menu.destroy());await expect(menu).toHaveCount(0);
+ await page.evaluate(()=>window.popover.destroy());
+ await expect(panel).not.toHaveAttribute('data-palm-popup-closing');
+});
