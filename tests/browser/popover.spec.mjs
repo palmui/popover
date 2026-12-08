@@ -331,3 +331,25 @@ for (const mode of ['open','closed']) {
   expect(result).toEqual({opened:true,local:true,moved:true,closed:true,removed:true,description:'existing'});
  });
 }
+
+test('dropdown accepts detached trigger registration and restores original attributes',async({page})=>{
+ const result=await page.evaluate(async()=>{
+  const {mountDropdownMenu}=await import('/dist/index.js');
+  const outer=document.createElement('div');document.body.prepend(outer);
+  const root=outer.attachShadow({mode:'closed'}),host=document.createElement('div'),trigger=document.createElement('button'),sibling=document.createElement('button');
+  trigger.textContent='Menu';trigger.setAttribute('aria-expanded','mixed');root.append(host,sibling);
+  const menu=mountDropdownMenu(host,{groups:[{id:'one',items:[{id:'a',label:'Action'}]}]});
+  try{
+   const release=menu.bindTrigger(trigger);
+   const bound=!!trigger.id&&trigger.getAttribute('aria-haspopup')==='menu';
+   const rejected=!menu.open(trigger);
+   root.prepend(trigger);const opened=menu.open(trigger);
+   const inside=root.activeElement?.textContent==='Action';
+   sibling.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,composed:true}));
+   const closed=!menu.getSnapshot().open;
+   release();release();
+   return {bound,rejected,opened,inside,closed,restored:!trigger.id&&trigger.getAttribute('aria-expanded')==='mixed'&&!trigger.hasAttribute('aria-haspopup')};
+  }finally{menu.destroy();outer.remove();}
+ });
+ expect(result).toEqual({bound:true,rejected:true,opened:true,inside:true,closed:true,restored:true});
+});

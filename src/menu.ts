@@ -159,7 +159,13 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
       if(event.key==='Escape'&&anchor===trigger){event.preventDefault();event.stopPropagation();close();return;}
       if(!config.contextOnly&&(event.key==='ArrowDown'||event.key==='ArrowUp')){if(openMenu(trigger,event.key==='ArrowUp'?'last':'first',null))event.preventDefault();}
     }
-    if(!trigger.id){let id:string;do{id=menuId+'-trigger-'+ ++sequence;}while((trigger.getRootNode() as Document|ShadowRoot).getElementById(id));trigger.id=id;}
+    if(!trigger.id){
+      // A caller may register a trigger before inserting it into a tree.
+      // Detached element roots do not implement getElementById.
+      let id:string;const tree=trigger.getRootNode() as Element|Document|DocumentFragment;
+      do{id=menuId+'-trigger-'+ ++sequence;}while(document.getElementById(id)||tree.querySelector('#'+id));
+      trigger.id=id;
+    }
     if(context()&&trigger.tabIndex<0&&!trigger.hasAttribute('tabindex'))trigger.tabIndex=0;
     trigger.addEventListener('click',click);trigger.addEventListener('contextmenu',contextmenu);trigger.addEventListener('keydown',key);
     function detach(){if(!active)return;active=false;triggers.delete(trigger);if(anchor===trigger)close(false);
