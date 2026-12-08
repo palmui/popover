@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: palmui/core
-          ref: fe21e37600905337e6907fd28db97ca6b5f46da3
+          ref: 6cccb46ab446cd7aa70cd6aee1bdf8d9ae994f05
           path: .dependencies/core
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683

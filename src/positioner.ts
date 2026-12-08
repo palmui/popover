@@ -80,7 +80,7 @@ export function observeAnchoredPosition(options: PositionerOptions): Positioner 
       scope.add(() => observer.disconnect());
       observer.observe(content); observer.observe(anchor); observer.observe(ruler);
     }
-    scope.add(listenToViewport(view, schedule, scroll, options.scrollBehavior === 'dismiss' ? undefined : schedule));
+    scope.add(listenToViewport(view, schedule, scroll, options.scrollBehavior === 'dismiss' ? undefined : schedule, [anchor]));
     if (options.scrollBehavior !== 'dismiss') scope.add(observeAnchorVisibility(anchor, dismiss));
     update();
   } catch (error) { scope.dispose(); throw error; }

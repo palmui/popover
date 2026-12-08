@@ -279,3 +279,31 @@ for (const mode of ['open','closed']) {
   expect(result).toEqual({first:'First',second:'Second',inside:true,retained:'Updated',siblingClosed:true,documentClosed:true,focusClosed:true});
  });
 }
+
+for (const mode of ['open','closed']) {
+ test('anchored surfaces update on shadow ancestor scroll but not their own scroll in '+mode+' roots',async({page})=>{
+  const result=await page.evaluate(async mode=>{
+   const {observeAnchoredPosition}=await import('/dist/index.js');
+   const outer=document.createElement('div');outer.style.cssText='position:fixed;top:24px;left:24px;width:320px';document.body.append(outer);
+   const enclosing=outer.attachShadow({mode:'closed'}),outerScroll=document.createElement('div'),inner=document.createElement('div');
+   outerScroll.style.cssText='height:250px;overflow:auto';inner.style.cssText='display:block;height:500px';outerScroll.append(inner);enclosing.append(outerScroll);
+   const root=inner.attachShadow({mode}),scroll=document.createElement('div'),space=document.createElement('div'),anchor=document.createElement('button');
+   scroll.style.cssText='height:180px;overflow:auto';space.style.cssText='height:420px;padding-top:100px';anchor.textContent='Anchor';space.append(anchor);scroll.append(space);root.append(scroll);
+   const panel=document.createElement('div'),content=document.createElement('div');panel.setAttribute('popover','manual');panel.style.cssText='position:fixed;inset:auto;margin:0;overflow:auto;max-height:80px';content.style.cssText='width:180px;height:120px';panel.append(content);root.append(panel);panel.showPopover();
+   const frames=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+   let updates=0,positions=[],dismissals=0,binding;
+   try {
+    binding=observeAnchoredPosition({anchor,panel,content,onPosition(p){updates++;positions.push(p.top);panel.style.top=p.top+'px';panel.style.left=p.left+'px'},onDismiss(){dismissals++}});
+    await frames();const before=positions.at(-1),initial=updates;
+    scroll.scrollTop=25;await frames();const innerChanged=positions.at(-1)!==before&&updates>initial;
+    const afterInner=positions.at(-1);outerScroll.scrollTop=10;await frames();const outerChanged=positions.at(-1)!==afterInner;
+    await frames();const beforePanel=updates;panel.scrollTop=15;await frames();const ignored=updates===beforePanel;
+    binding.destroy();const afterDestroy=updates;scroll.scrollTop=40;await frames();const stopped=updates===afterDestroy;
+    binding=observeAnchoredPosition({anchor,panel,content,scrollBehavior:'dismiss',onPosition(){},onDismiss(){dismissals++}});
+    scroll.scrollTop=45;await frames();const dismissed=dismissals===1;
+    return {innerChanged,outerChanged,ignored,stopped,dismissed};
+   } finally {binding?.destroy();outer.remove();}
+  },mode);
+  expect(result).toEqual({innerChanged:true,outerChanged:true,ignored:true,stopped:true,dismissed:true});
+ });
+}
