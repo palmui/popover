@@ -45,3 +45,15 @@ test('context-only trigger and disposal preserve caller markup and attributes',a
  await expect(page.locator('#menu-host')).toBeAttached();
  await expect(page.locator('.palm-ui-dropdown-menu')).toHaveCount(0);
 });
+
+test('native dropdown renders optional decorative icons without changing accessible item labels',async({page})=>{
+ await page.evaluate(()=>window.menu.update({renderIcon:(item,document)=>{if(item.id!=='edit')return null;const icon=document.createElement('span');icon.textContent='✎';return icon;}}));
+ await page.locator('#menu-trigger').click();
+ const edit=page.getByRole('menuitem',{name:'Edit',exact:true});
+ await expect(edit.locator('.palm-ui-dropdown-menu__icon')).toHaveAttribute('aria-hidden','true');
+ await expect(edit.locator('.palm-ui-dropdown-menu__icon')).toHaveText('✎');
+ await expect(page.getByRole('menuitem',{name:'<Delete>'}).locator('.palm-ui-dropdown-menu__icon')).toHaveCount(0);
+ await page.keyboard.press('Escape');
+ await page.locator('#menu-trigger').click();
+ await expect(edit.locator('.palm-ui-dropdown-menu__icon')).toHaveCount(1);
+});

@@ -10,6 +10,8 @@ export interface MenuOptions {
   groups:readonly MenuGroup[];
   groupsFor?:((trigger:HTMLElement)=>readonly MenuGroup[])|undefined;
   label?:string|undefined; align?:Alignment|undefined; activation?:'click'|'context'|undefined; disabled?:boolean|undefined;
+  /** Creates a fresh, decorative icon for an item. The caller owns its contents. */
+  renderIcon?:((item:MenuItem,document:Document)=>Node|null|undefined)|undefined;
   onSelect?:((item:MenuItem,trigger:HTMLElement)=>void)|undefined;
 }
 export interface MenuTriggerOptions { context?:boolean|undefined; contextOnly?:boolean|undefined }
@@ -61,6 +63,8 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
         button.setAttribute('role',item.checked===undefined?'menuitem':'menuitemradio');
         if(item.checked!==undefined)button.setAttribute('aria-checked',String(item.checked));
         if(item.danger)button.dataset.danger='true';
+        const icon=options.renderIcon?.(item,document);
+        if(icon){const wrapper=element('span','palm-ui-dropdown-menu__icon');wrapper.setAttribute('aria-hidden','true');wrapper.append(icon);button.append(wrapper);}
         const title=element('span','palm-ui-dropdown-menu__label');title.textContent=item.label;button.append(title);
         if(item.shortcut){const shortcut=element('kbd');shortcut.textContent=item.shortcut;shortcut.setAttribute('aria-hidden','true');button.append(shortcut);}
         section.append(button);next.set(button,item);
