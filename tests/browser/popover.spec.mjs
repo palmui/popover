@@ -180,3 +180,43 @@ test('shared dropdown updates only its active and previous triggers',async({page
  });
  expect(result).toEqual({untouched:0,closed:true,restored:true,transitions:[['true','false'],['false','true'],['false','false']]});
 });
+
+test('native popover rejects detached markup before changing attributes',async({page})=>{
+ const result=await page.evaluate(()=>{
+   const root=document.createElement('div'),trigger=document.createElement('button'),panel=document.createElement('div'),content=document.createElement('div');
+   panel.id='detached-panel';panel.append(content);root.append(trigger,panel);
+   const before=root.outerHTML;
+   let message='';
+   try{window.mountPopover({root,trigger,panel,content}).destroy()}catch(error){message=error.message}
+   return {message,unchanged:root.outerHTML===before};
+ });
+ expect(result.message).toMatch(/connected root/);
+ expect(result.unchanged).toBe(true);
+});
+
+test('native popover generates shadow-local IDs and restores shadow-local focus',async({page})=>{
+ await page.evaluate(()=>{
+   const host=document.createElement('div');host.id='shadow-popover';host.style.cssText='position:fixed;top:20px;left:20px;z-index:10';
+   document.body.append(host);
+   const shadow=host.attachShadow({mode:'open'});
+   const root=document.createElement('div'),trigger=document.createElement('button'),panel=document.createElement('div'),content=document.createElement('div'),input=document.createElement('input');
+   trigger.textContent='Shadow trigger';input.setAttribute('aria-label','Shadow input');
+   panel.style.cssText='position:fixed;margin:0;padding:0';content.style.cssText='width:180px;height:60px';
+   content.append(input);panel.append(content);root.append(trigger,panel);shadow.append(root);
+   window.shadowPopover=window.mountPopover({root,trigger,panel,content,initialFocus:'input'});
+   window.shadowState=()=>({id:panel.id,localId:shadow.getElementById(panel.id)===panel,controls:trigger.getAttribute('aria-controls'),open:window.shadowPopover.getSnapshot().open,inputFocused:shadow.activeElement===input,triggerFocused:shadow.activeElement===trigger});
+ });
+ const host=page.locator('#shadow-popover'),trigger=host.getByRole('button',{name:'Shadow trigger'});
+ await trigger.click();
+ await expect(host.getByRole('textbox',{name:'Shadow input'})).toBeFocused();
+ const open=await page.evaluate(()=>window.shadowState());
+ expect(open.id).toMatch(/^palm-ui-popover-/);
+ expect(open.localId).toBe(true);
+ expect(open.controls).toBe(open.id);
+ expect(open.open).toBe(true);
+ await page.keyboard.press('Escape');
+ await expect(trigger).toBeFocused();
+ expect(await page.evaluate(()=>window.shadowState())).toMatchObject({open:false,triggerFocused:true,controls:null});
+ await page.evaluate(()=>window.shadowPopover.destroy());
+ expect(await page.evaluate(()=>window.shadowState().id)).toBe('');
+});

@@ -30,6 +30,8 @@ const mounted = new WeakSet<HTMLElement>();
 /** Vanilla enhancement of existing accessible markup. The caller owns content and labels. */
 export function mountPopover(initial: PopoverOptions): PopoverBinding {
   const { root, trigger, panel, content } = initial;
+  if (!root.isConnected || !root.ownerDocument.defaultView) throw new Error('Popover requires a connected root');
+  const tree = root.getRootNode() as Document | ShadowRoot;
   if (!root.contains(trigger) || !root.contains(panel) || !panel.contains(content)) throw new Error('Popover elements must belong to the supplied root');
   if (mounted.has(root)) throw new Error('Popover already mounted');
   const scope = createCleanupScope();
@@ -77,7 +79,8 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
   function close(restoreFocus = true) {
     if (!store.getSnapshot().open) return;
     const ticket = ++revision;
-    const hadFocus = panel.contains(panel.ownerDocument.activeElement);
+    const focusRoot = panel.getRootNode() as Document | ShadowRoot;
+    const hadFocus = panel.contains(focusRoot.activeElement);
     release();
     motion.close(!disposed);
     trigger.setAttribute('aria-expanded', 'false'); trigger.removeAttribute('aria-controls');
@@ -121,7 +124,11 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
       for (const name of names) own(element, name, element.getAttribute(name));
     }
     scope.add(() => { for (const [element, attrs] of saved) for (const [name, value] of attrs) { if (value === null) element.removeAttribute(name); else element.setAttribute(name, value); } });
-    if (!panel.id) { do { panel.id = 'palm-ui-popover-' + ++sequence; } while (panel.ownerDocument.getElementById(panel.id) !== panel); }
+    if (!panel.id) {
+      let id: string;
+      do { id = 'palm-ui-popover-' + ++sequence; } while (tree.getElementById(id));
+      panel.id = id;
+    }
     own(panel, 'data-palm-native-motion', '');
     panel.setAttribute('popover', 'manual'); panel.setAttribute('role', panel.getAttribute('role') ?? 'dialog');
     if (!panel.hasAttribute('tabindex')) panel.tabIndex = -1;

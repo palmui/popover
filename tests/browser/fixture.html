@@ -8,6 +8,7 @@ import '@palmui/tokens/palm.css';
 import '../../styles/index.css';
 import { mountPopover, mountTooltip, mountDropdownMenu } from '../../dist/index.js';
 const element=id=>document.getElementById(id);
+window.mountPopover=mountPopover;
 window.popover=mountPopover({root:element('root'),trigger:element('trigger'),panel:element('panel'),content:element('content'),initialFocus:'input'});
 window.tooltip=mountTooltip(element('tip'),{text:'<safe>',openDelay:0,closeDelay:0});
 window.chosen=[];
