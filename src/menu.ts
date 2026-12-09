@@ -4,6 +4,7 @@ import { focusMenuItem, menuItems, type MenuNavigationKey } from './menu-navigat
 import { restorePopupFocus } from './focus.js';
 import type { Alignment, Point } from './geometry.js';
 import { createPopupExit } from './popup-exit.js';
+import { localPopupPosition } from './position-css.js';
 
 export interface MenuItem { readonly id:string; readonly label:string; readonly shortcut?:string|undefined; readonly disabled?:boolean|undefined; readonly danger?:boolean|undefined; readonly checked?:boolean|undefined }
 export interface MenuGroup { readonly id:string; readonly label?:string|undefined; readonly items:readonly MenuItem[] }
@@ -101,6 +102,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     const current=observeAnchoredPosition({anchor:trigger,panel,content,align:options.align,point,tokenPrefix:'dropdown-menu',fitAvailableHeight:true,logicalAlignment:true,scrollBehavior:'dismiss',
       onDismiss:()=>{if(anchor===trigger)close(false);},onPosition(position){
         if(anchor!==trigger)return;
+        position=localPopupPosition(position,panel,content);
         panel.style.left=position.left+'px';panel.style.top=position.top+'px';panel.style.width=position.width+'px';panel.style.height=position.height+'px';panel.style.maxHeight=position.maxHeight+'px';
         panel.style.setProperty('--palm-anchored-content-max-height',position.contentMaxHeight+'px');
         panel.dataset.placement=position.placement;panel.style.visibility='visible';

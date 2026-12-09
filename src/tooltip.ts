@@ -1,5 +1,6 @@
 import { listenToViewport, type Cleanup } from '@palmui/core'
 import { tooltipPosition } from './geometry.js'
+import { effectiveCssZoom } from './position-css.js'
 import type { TooltipBinding, TooltipOptions } from './tooltip.types.js'
 
 let nextId = 0
@@ -85,8 +86,9 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
       visual?.height ?? document.documentElement.clientHeight,
     )
     const { left, top, placement } = tooltipPosition(anchor, popup.getBoundingClientRect(), viewport, options.placement)
-    popup.style.left = `${left}px`
-    popup.style.top = `${top}px`
+    const zoom = effectiveCssZoom(popup)
+    popup.style.left = `${left / zoom}px`
+    popup.style.top = `${top / zoom}px`
     popup.dataset.placement = placement
     popup.style.visibility = anchor.bottom > viewport.top && anchor.top < viewport.bottom
       && anchor.right > viewport.left && anchor.left < viewport.right ? 'visible' : 'hidden'

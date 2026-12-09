@@ -1,5 +1,6 @@
 import { createCleanupScope, listenToViewport, observeAnchorVisibility, viewportBounds, type Cleanup, listenOutsideInteraction } from '@palmui/core';
 import { anchoredPosition, anchorVisible, type Alignment, type Placement, type Point, type Position } from './geometry.js';
+import { effectiveCssZoom } from './position-css.js';
 
 export interface PositionerOptions {
   readonly anchor: HTMLElement;
@@ -59,14 +60,15 @@ export function observeAnchoredPosition(options: PositionerOptions): Positioner 
     const viewport = viewportBounds(view!);
     if (!anchorVisible(rect, viewport)) { dismiss(); return; }
     const css = view!.getComputedStyle(panel);
-    const borderInline = px(css.borderLeftWidth) + px(css.borderRightWidth);
-    const borderBlock = px(css.borderTopWidth) + px(css.borderBottomWidth);
+    const panelZoom = effectiveCssZoom(panel), contentZoom = effectiveCssZoom(content);
+    const borderInline = (px(css.borderLeftWidth) + px(css.borderRightWidth)) * panelZoom;
+    const borderBlock = (px(css.borderTopWidth) + px(css.borderBottomWidth)) * panelZoom;
     const lengths = ruler.getBoundingClientRect();
     // Constrain the measured content by the current visual viewport, not by
     // the width assigned to the panel on a previous measurement. In particular,
     // a popup must be able to grow again after a resize or pinch zoom.
     const margin = Math.min(lengths.width, viewport.width / 2, viewport.height / 2);
-    const cap = Math.max(0, viewport.width - 2 * margin - borderInline) + 'px';
+    const cap = Math.max(0, viewport.width - 2 * margin - borderInline) / contentZoom + 'px';
     if (panel.style.getPropertyValue(widthProperty) !== cap || panel.style.getPropertyPriority(widthProperty)) {
       panel.style.setProperty(widthProperty, cap);
       ownsWidth = true;
@@ -74,7 +76,7 @@ export function observeAnchoredPosition(options: PositionerOptions): Positioner 
     const body = content.getBoundingClientRect();
     measuredScrollHeight = content.scrollHeight;
     options.onPosition(anchoredPosition({
-      anchor: rect, viewport, width: body.width + borderInline, height: Math.max(body.height, measuredScrollHeight) + borderBlock,
+      anchor: rect, viewport, width: body.width + borderInline, height: Math.max(body.height, measuredScrollHeight * contentZoom) + borderBlock,
       margin: lengths.width, gap: lengths.height, borderBlock, placement: options.placement, align: options.align,
       point: options.point, fitAvailableHeight: options.fitAvailableHeight,
       rtl: options.logicalAlignment === true && view!.getComputedStyle(anchor).direction === 'rtl',

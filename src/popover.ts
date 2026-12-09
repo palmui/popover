@@ -3,6 +3,7 @@ import { initialPopupFocus, restorePopupFocus, type PopupInitialFocus } from './
 import { observeAnchoredPosition, listenOutside, showNativePopover, hideNativePopover, type Positioner } from './positioner.js';
 import type { Alignment, Placement, Position } from './geometry.js';
 import { createPopupExit } from './popup-exit.js';
+import { localPopupPosition } from './position-css.js';
 
 export interface PopoverOptions {
   root: HTMLElement;
@@ -48,6 +49,7 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
     if (value === null) element.removeAttribute(name); else element.setAttribute(name, value);
   }
   function apply(position: Position) {
+    position = localPopupPosition(position, panel, content);
     panel.style.left = `${position.left}px`; panel.style.top = `${position.top}px`;
     panel.style.width = `${position.width}px`; panel.style.height = `${position.height}px`;
     panel.style.maxHeight = `${position.maxHeight}px`;

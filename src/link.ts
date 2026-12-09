@@ -1,3 +1,4 @@
+import { localPopupPosition } from './position-css.js';
 import { listenOutsideInteraction, type Cleanup } from '@palmui/core';
 import { observeAnchoredPosition, showNativePopover, hideNativePopover, type Positioner } from './positioner.js';
 import { linkPreviewLabels, resolveLinkRel, resolveLinkPreviewAddress, type LinkProps } from './link-model.js';
@@ -81,7 +82,7 @@ export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLink
       }
       visible=true;trigger.setAttribute('aria-expanded','true');trigger.setAttribute('aria-controls',panel.id);
       const binding=observeAnchoredPosition({anchor,panel,content,align:'center',placement:'top',tokenPrefix:'dropdown-menu',scrollBehavior:'dismiss',
-        onDismiss:()=>{if(current())close();},onPosition(position){if(!current())return;Object.assign(panel.style,{left:position.left+'px',top:position.top+'px',width:position.width+'px',height:position.height+'px',maxHeight:position.maxHeight+'px',visibility:'visible'});panel.style.setProperty('--palm-anchored-content-max-height',position.contentMaxHeight+'px');}});
+        onDismiss:()=>{if(current())close();},onPosition(position){if(!current())return;position=localPopupPosition(position,panel,content);Object.assign(panel.style,{left:position.left+'px',top:position.top+'px',width:position.width+'px',height:position.height+'px',maxHeight:position.maxHeight+'px',visibility:'visible'});panel.style.setProperty('--palm-anchored-content-max-height',position.contentMaxHeight+'px');}});
       if(!current()){binding.destroy();hidePanel();return;}
       positioner=binding;
       stopOutside=listenOutsideInteraction([anchor,trigger,panel],close);document.addEventListener('keydown',key,true);
