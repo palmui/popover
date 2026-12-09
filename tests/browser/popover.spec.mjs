@@ -6,9 +6,12 @@ test('native popover positions, restores focus on Escape and cleans up owned att
  await expect(panel).toBeVisible();
  await expect(page.getByRole('textbox',{name:'Name'})).toBeFocused();
  await expect(trigger).toHaveAttribute('aria-expanded','true');
+ await expect(trigger).toHaveAttribute('aria-controls','panel');
  expect(await panel.evaluate(el=>el.matches(':popover-open'))).toBe(true);
  await page.keyboard.press('Escape');
  await expect(panel).toBeHidden(); await expect(trigger).toBeFocused();
+ await expect(trigger).toHaveAttribute('aria-expanded','false');
+ await expect(trigger).not.toHaveAttribute('aria-controls');
  await trigger.click(); await page.locator('#outside').click(); await expect(panel).toBeHidden(); await expect(page.locator('#outside')).toBeFocused();
  await page.evaluate(()=>window.popover.destroy());
  await expect(trigger).not.toHaveAttribute('aria-expanded'); await expect(panel).not.toHaveAttribute('popover');
@@ -17,7 +20,9 @@ test('tooltip escapes text, preserves description, dismisses and disposes',async
  const trigger=page.locator('#tip');
  await trigger.focus();
  const tip=page.getByRole('tooltip'); await expect(tip).toBeVisible(); await expect(tip).toHaveText('<safe>');
- expect(await trigger.getAttribute('aria-describedby')).toContain('hint');
+ const id=await tip.getAttribute('id');expect(id).toBeTruthy();expect(id).not.toBe('hint');
+ expect((await trigger.getAttribute('aria-describedby')).split(/\s+/)).toEqual(['hint',id]);
+ expect(await tip.evaluate(el=>el.getRootNode().getElementById(el.id)===el)).toBe(true);
  await page.keyboard.press('Escape'); await expect(tip).toBeHidden();
  await page.evaluate(()=>{window.tooltip.dispose();window.tooltip.dispose();});
  await expect(trigger).toHaveAttribute('aria-describedby','hint'); await expect(page.locator('.palm-ui-tooltip')).toHaveCount(0);
@@ -294,10 +299,12 @@ for (const mode of ['open','closed']) {
    let updates=0,positions=[],dismissals=0,binding;
    try {
     binding=observeAnchoredPosition({anchor,panel,content,onPosition(p){updates++;positions.push(p.top);panel.style.top=p.top+'px';panel.style.left=p.left+'px'},onDismiss(){dismissals++}});
-    await frames();const before=positions.at(-1),initial=updates;
-    scroll.scrollTop=25;await frames();const innerChanged=positions.at(-1)!==before&&updates>initial;
-    const afterInner=positions.at(-1);outerScroll.scrollTop=10;await frames();const outerChanged=positions.at(-1)!==afterInner;
-    await frames();const beforePanel=updates;panel.scrollTop=15;await frames();const ignored=updates===beforePanel;
+    await frames();const before=positions.at(-1),initial=updates,anchorBefore=anchor.getBoundingClientRect().bottom;
+    scroll.scrollTop=25;await frames();const innerDelta=positions.at(-1)-before;
+    const innerChanged=scroll.scrollTop===25&&innerDelta===-25&&anchor.getBoundingClientRect().bottom-anchorBefore===-25&&updates>initial;
+    const afterInner=positions.at(-1);outerScroll.scrollTop=10;await frames();
+    const outerChanged=outerScroll.scrollTop===10&&positions.at(-1)-afterInner===-10&&anchor.getBoundingClientRect().bottom-anchorBefore===-35;
+    await frames();const beforePanel=updates;panel.scrollTop=15;await frames();const ignored=panel.scrollTop===15&&updates===beforePanel;
     binding.destroy();const afterDestroy=updates;scroll.scrollTop=40;await frames();const stopped=updates===afterDestroy;
     binding=observeAnchoredPosition({anchor,panel,content,scrollBehavior:'dismiss',onPosition(){},onDismiss(){dismissals++}});
     scroll.scrollTop=45;await frames();const dismissed=dismissals===1;
@@ -322,7 +329,9 @@ for (const mode of ['open','closed']) {
    try {
     anchor.focus();await frames();const popup=root.querySelector('[role=tooltip]'),before=parseFloat(popup.style.top);
     const opened=popup.matches(':popover-open'),local=root.getElementById(popup.id)===popup;
-    scroll.scrollTop=25;await frames();const moved=Math.abs(parseFloat(popup.style.top)-before)>10;
+    const anchorBefore=anchor.getBoundingClientRect().top;
+    scroll.scrollTop=25;await frames();
+    const moved=scroll.scrollTop===25&&anchor.getBoundingClientRect().top-anchorBefore===-25&&Math.abs(parseFloat(popup.style.top)-before+25)<.1;
     anchor.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,composed:true,cancelable:true}));
     const closed=!popup.matches(':popover-open');binding.dispose();
     return {opened,local,moved,closed,removed:!popup.isConnected,description:anchor.getAttribute('aria-describedby')};
@@ -504,3 +513,29 @@ for(const mode of ['document','open','closed']){
   }
  }
 }
+
+test('public menu focus helpers skip disabled, hidden and inert items',async({page})=>{
+ const result=await page.evaluate(async()=>{
+  const {menuItems,focusMenuItem}=await import('/dist/index.js');
+  const menu=document.createElement('div'),outside=document.createElement('button');document.body.append(menu,outside);
+  function item(id,parent=menu){const b=document.createElement('button');b.id=id;b.className='palm-ui-dropdown-menu__item';b.textContent=id;parent.append(b);return b;}
+  const a=item('a'),disabled=item('disabled');disabled.disabled=true;
+  const hiddenGroup=document.createElement('div');hiddenGroup.hidden=true;menu.append(hiddenGroup);item('hidden',hiddenGroup);
+  const b=item('b'),inert=document.createElement('div');inert.inert=true;menu.append(inert);item('inert',inert);
+  const fieldset=document.createElement('fieldset');fieldset.disabled=true;menu.append(fieldset);item('fieldset-disabled',fieldset);
+  const c=item('c');
+  try{
+   outside.focus();
+   const sequence=[];
+   for(const key of ['ArrowDown','ArrowDown','ArrowDown','ArrowDown','ArrowUp','Home','End']){
+    if(!focusMenuItem(menu,key))throw Error('Focus helper refused '+key);
+    sequence.push(document.activeElement.id);
+   }
+   const eligible=menuItems(menu).map(node=>node.id);
+   a.disabled=b.disabled=c.disabled=true;outside.focus();
+   const empty=focusMenuItem(menu,'ArrowDown');
+   return {eligible,sequence,empty,outside:document.activeElement===outside};
+  }finally{menu.remove();outside.remove();}
+ });
+ expect(result).toEqual({eligible:['a','b','c'],sequence:['a','b','c','a','c','a','c'],empty:false,outside:true});
+});
