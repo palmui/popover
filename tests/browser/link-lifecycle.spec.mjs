@@ -26,9 +26,13 @@ for(const mode of ['document','open','closed']){
     const link=mountLink(host,{href:'https://example.test/old',text:'Link',preview:true,previewLabels:{preview:'Preview',copy:'Copy',copied:'Copied',copyError:'Failed'}});
     const trigger=host.querySelector('button'),panel=()=>host.querySelector('[role=group]');
     const active=()=> (mode==='document'?document:root).activeElement;
-    const read=()=>({open:link.open,visible:!!panel()&&panel().matches(':popover-open')&&panel().style.visibility==='visible',panel:!!panel(),
-     aria:trigger.getAttribute('aria-expanded'),controls:trigger.hasAttribute('aria-controls'),url:panel()?.querySelector('a')?.href??null,status:panel()?.querySelector('[role=status]')?.textContent??null,
-     anchor:link.element.isConnected,focus:active()===trigger?'trigger':active()===sibling?'sibling':active()===link.element?'anchor':panel()?.contains(active())?'panel':'other'});
+    const read=()=>{
+     const popup=panel(),controls=trigger.getAttribute('aria-controls');
+     const relation=popup?Boolean(controls&&controls===popup.id&&popup.getRootNode().getElementById(controls)===popup):controls===null;
+     return {open:link.open,visible:!!popup&&popup.matches(':popover-open')&&getComputedStyle(popup).visibility==='visible'&&popup.getBoundingClientRect().width>0&&popup.getBoundingClientRect().height>0,panel:!!popup,
+      aria:trigger.getAttribute('aria-expanded'),controls:controls!==null,relation,url:popup?.querySelector('a')?.href??null,status:popup?.querySelector('[role=status]')?.textContent??null,
+      anchor:link.element.isConnected,focus:active()===trigger?'trigger':active()===sibling?'sibling':active()===link.element?'anchor':popup?.contains(active())?'panel':'other'};
+    };
     const escape=target=>{const event=new KeyboardEvent('keydown',{key:'Escape',bubbles:true,composed:true,cancelable:true});target.dispatchEvent(event);return event.defaultPrevented;};
     let entered=0,armed=true,dead=false,innerError=null,error=null;
     const stage=scenario.split('-')[0],action=scenario.slice(stage.length+1);
@@ -61,12 +65,12 @@ for(const mode of ['document','open','closed']){
     }finally{link.destroy();root.removeEventListener('beforetoggle',handler,true);outer.remove();}
    },{mode,scenario});
    const opened=['open-normal','close-reopen','escape-reopen'].includes(scenario),dead=scenario.endsWith('destroy');
-   const expected={open:opened,visible:opened,panel:opened,aria:String(opened),controls:opened,
+   const expected={open:opened,visible:opened,panel:opened,aria:String(opened),controls:opened,relation:true,
     url:opened?'https://example.test/old':null,status:opened?'':null,anchor:!dead,focus:dead?'other':scenario==='escape-outside'?'sibling':'trigger'};
    expect(result).toMatchObject({after:expected,eaten:opened,entered:1,error:null,innerError:null,remaining:0,
-    following:{open:false,visible:false,panel:false,aria:'false',controls:false}});
+    following:{open:false,visible:false,panel:false,aria:'false',controls:false,relation:true}});
    if(dead)expect(result.recovery).toBeNull();
-   else expect(result.recovery).toMatchObject({open:true,visible:true,panel:true,aria:'true',controls:true,
+   else expect(result.recovery).toMatchObject({open:true,visible:true,panel:true,aria:'true',controls:true,relation:true,
     url:'https://example.test/'+(scenario.endsWith('update')?'new':'old'),status:''});
    expect(errors).toEqual([]);
   });
