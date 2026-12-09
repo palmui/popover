@@ -40,8 +40,8 @@
 .palm-ui-dropdown-menu__content {
   box-sizing: border-box;
   inline-size: max-content;
-  min-inline-size: min(12rem, calc(100vw - 2 * var(--palm-dropdown-menu-viewport-margin) - 2 * var(--palm-control-border-width)));
-  max-inline-size: calc(100vw - 2 * var(--palm-dropdown-menu-viewport-margin) - 2 * var(--palm-control-border-width));
+  min-inline-size: min(12rem, var(--palm-anchored-content-max-width, calc(100vw - 2 * var(--palm-dropdown-menu-viewport-margin) - 2 * var(--palm-control-border-width))));
+  max-inline-size: var(--palm-anchored-content-max-width, calc(100vw - 2 * var(--palm-dropdown-menu-viewport-margin) - 2 * var(--palm-control-border-width)));
   max-block-size: var(--palm-anchored-content-max-height, calc(100dvh - 2 * var(--palm-dropdown-menu-viewport-margin) - 2 * var(--palm-control-border-width)));
   padding: var(--palm-space-1);
   overflow: auto;

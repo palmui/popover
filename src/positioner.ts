@@ -38,6 +38,10 @@ export function observeAnchoredPosition(options: PositionerOptions): Positioner 
   ruler.style.cssText = 'position:absolute;inset:0 auto auto 0;display:block;visibility:hidden;pointer-events:none;contain:strict;box-sizing:border-box;padding:0;border:0;margin:0';
   ruler.style.width = `var(--palm-${tokenPrefix}-viewport-margin, 12px)`;
   ruler.style.height = `var(--palm-${tokenPrefix}-popup-gap, 8px)`;
+  const widthProperty = '--palm-anchored-content-max-width';
+  const previousWidth = panel.style.getPropertyValue(widthProperty);
+  const previousPriority = panel.style.getPropertyPriority(widthProperty);
+  let ownsWidth = false;
   let frame: number | undefined, dismissed = false;
   function dismiss() {
     if (scope.disposed || dismissed) return;
@@ -49,13 +53,23 @@ export function observeAnchoredPosition(options: PositionerOptions): Positioner 
     frame = undefined;
     if (scope.disposed || dismissed) return;
     if (!anchor.isConnected || !panel.isConnected) { dismiss(); return; }
-    const rect = anchor.getBoundingClientRect(), body = content.getBoundingClientRect();
+    const rect = anchor.getBoundingClientRect();
     const viewport = viewportBounds(view!);
     if (!anchorVisible(rect, viewport)) { dismiss(); return; }
     const css = view!.getComputedStyle(panel);
     const borderInline = px(css.borderLeftWidth) + px(css.borderRightWidth);
     const borderBlock = px(css.borderTopWidth) + px(css.borderBottomWidth);
     const lengths = ruler.getBoundingClientRect();
+    // Constrain the measured content by the current visual viewport, not by
+    // the width assigned to the panel on a previous measurement. In particular,
+    // a popup must be able to grow again after a resize or pinch zoom.
+    const margin = Math.min(lengths.width, viewport.width / 2, viewport.height / 2);
+    const cap = Math.max(0, viewport.width - 2 * margin - borderInline) + 'px';
+    if (panel.style.getPropertyValue(widthProperty) !== cap || panel.style.getPropertyPriority(widthProperty)) {
+      panel.style.setProperty(widthProperty, cap);
+      ownsWidth = true;
+    }
+    const body = content.getBoundingClientRect();
     options.onPosition(anchoredPosition({
       anchor: rect, viewport, width: body.width + borderInline, height: Math.max(body.height, content.scrollHeight) + borderBlock,
       margin: lengths.width, gap: lengths.height, borderBlock, placement: options.placement, align: options.align,
@@ -74,13 +88,23 @@ export function observeAnchoredPosition(options: PositionerOptions): Positioner 
   try {
     panel.append(ruler);
     scope.add(() => ruler.remove());
+    scope.add(() => {
+      if (!ownsWidth) return;
+      if (previousWidth) panel.style.setProperty(widthProperty, previousWidth, previousPriority);
+      else panel.style.removeProperty(widthProperty);
+    });
     scope.add(() => { if (frame !== undefined) view.cancelAnimationFrame(frame); frame = undefined; });
     if (view.ResizeObserver) {
       const observer = new view.ResizeObserver(schedule);
       scope.add(() => observer.disconnect());
-      observer.observe(content); observer.observe(anchor); observer.observe(ruler);
+      observer.observe(content, { box: 'border-box' });
+      observer.observe(anchor, { box: 'border-box' });
+      observer.observe(ruler, { box: 'border-box' });
+      // Panel border changes affect its interior even when the assigned
+      // border-box size has not changed.
+      observer.observe(panel);
     }
-    scope.add(listenToViewport(view, schedule, scroll, options.scrollBehavior === 'dismiss' ? undefined : schedule, [anchor]));
+    scope.add(listenToViewport(view, schedule, scroll, options.scrollBehavior === 'dismiss' ? dismiss : schedule, [anchor]));
     if (options.scrollBehavior !== 'dismiss') scope.add(observeAnchorVisibility(anchor, dismiss));
     update();
   } catch (error) { scope.dispose(); throw error; }

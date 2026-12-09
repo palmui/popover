@@ -1,0 +1,55 @@
+<!doctype html><html lang="en" data-palm-theme="midnight"><meta charset="utf-8"><title>Anchored viewport geometry</title><body><script type="module">
+import '@palmui/tokens/palm.css';
+import '../../styles/index.css';
+import {observeAnchoredPosition} from '../../dist/index.js';
+window.mountGeometry=({mode,kind='popover',scrollBehavior='reposition',originalWidth=false})=>{
+ const outer=document.createElement('div');
+ outer.className='palm-ui-popover';
+ outer.style.cssText='position:fixed;left:40px;top:80px;--palm-control-border-width:1px;--palm-popover-viewport-margin:12px;--palm-popover-popup-gap:8px;--palm-dropdown-menu-viewport-margin:12px;--palm-dropdown-menu-popup-gap:8px;--palm-ui-popover-width:320px';
+ document.body.append(outer);let root=outer;
+ if(mode!=='document'){
+  const inner=document.createElement('div');outer.attachShadow({mode:'closed'}).append(inner);root=inner.attachShadow({mode});
+  for(const style of document.head.querySelectorAll('style'))root.append(style.cloneNode(true));
+ }
+ const anchor=document.createElement('button');anchor.textContent='Trigger';
+ anchor.style.cssText='box-sizing:content-box;width:60px;height:20px;padding:2px;border:1px solid';
+ const panel=document.createElement('div'),content=document.createElement('div');
+ panel.className=kind==='popover'?'palm-ui-popover__panel':kind==='menu'?'palm-ui-dropdown-menu':'palm-ui-link-preview__popup';
+ panel.setAttribute('popover','manual');
+ content.className=kind==='popover'?'palm-ui-popover__content':kind==='menu'?'palm-ui-dropdown-menu__content':'palm-ui-link-preview__content';
+ let control;
+ if(kind==='popover'){
+  content.textContent='Some content with enough space for a popover.';content.style.minHeight='48px';
+ }else if(kind==='menu'){
+  control=document.createElement('button');control.className='palm-ui-dropdown-menu__item';control.setAttribute('role','menuitem');
+  const label=document.createElement('span');label.className='palm-ui-dropdown-menu__label';label.textContent='A long option label that must remain visible and wrap in a narrow viewport';control.append(label);content.append(control);
+ }else{
+  const row=document.createElement('span');row.className='palm-ui-link-preview__row';
+  const a=document.createElement('a');a.className='palm-ui-link-preview__address';a.href='https://example.test/a-very-long-link-that-should-not-hide-copy-action';
+  const label=document.createElement('span');label.className='palm-ui-link-preview__text';label.textContent=a.href;a.append(label);
+  control=document.createElement('button');control.className='palm-ui-link-preview__copy';control.textContent='Copy';row.append(a,control);content.append(row);
+ }
+ if(originalWidth)panel.style.setProperty('--palm-anchored-content-max-width','123px','important');
+ panel.append(content);root.append(anchor,panel);panel.showPopover();
+ let updates=0,dismissals=0;
+ const binding=observeAnchoredPosition({anchor,panel,content,tokenPrefix:kind==='popover'?'popover':'dropdown-menu',fitAvailableHeight:true,scrollBehavior,onPosition(p){
+  updates++;
+  for(const k of ['left','top','width','height','maxHeight'])panel.style[k]=p[k]+'px';
+  panel.style.setProperty('--palm-anchored-content-max-height',p.contentMaxHeight+'px');
+ },onDismiss(){dismissals++;}});
+ const read=()=>{
+  const p=panel.getBoundingClientRect(),a=anchor.getBoundingClientRect(),c=content.getBoundingClientRect(),b=control?.getBoundingClientRect();
+  const css=getComputedStyle(panel),left=parseFloat(css.borderLeftWidth),right=parseFloat(css.borderRightWidth);
+  return {width:p.width,content:c.width,gap:p.top-a.bottom,top:p.top,updates,dismissals,
+   controlFits:b?b.left>=p.left+left-.05&&b.right<=p.right-right+.05:null,
+   inside:c.left>=p.left+left-.05&&c.right<=p.right-right+.05,
+   visualWidth:visualViewport.width,layoutWidth:innerWidth};
+ };
+ window.geometryProbe={read,anchorBorder:()=>{anchor.style.borderWidth='9px';},panelBorder:()=>{panel.style.borderWidth='5px';},
+  scrollVisual:()=>visualViewport.dispatchEvent(new Event('scroll')),
+  destroyPositioner(){binding.destroy();return [panel.style.getPropertyValue('--palm-anchored-content-max-width'),panel.style.getPropertyPriority('--palm-anchored-content-max-width')];},
+  dispose(){binding.destroy();panel.hidePopover();outer.remove();delete window.geometryProbe;}
+ };
+};
+document.body.dataset.ready='true';
+</script></body></html>

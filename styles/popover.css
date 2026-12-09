@@ -32,7 +32,7 @@
   gap: var(--palm-space-4);
   box-sizing: border-box;
   inline-size: min(var(--palm-ui-popover-width, 20rem), calc(100vw - 2 * (var(--palm-popover-viewport-margin) + var(--palm-control-border-width))));
-  max-inline-size: 100%;
+  max-inline-size: var(--palm-anchored-content-max-width, 100%);
   max-block-size: var(--palm-anchored-content-max-height, calc(100dvh - 2 * var(--palm-popover-viewport-margin)));
   padding: var(--palm-space-4);
   overflow: auto;

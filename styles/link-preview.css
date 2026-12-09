@@ -40,7 +40,7 @@
   display: block;
   box-sizing: border-box;
   inline-size: max-content;
-  max-inline-size: min(24rem, calc(100vw - 2 * var(--palm-dropdown-menu-viewport-margin) - 2 * var(--palm-control-border-width)));
+  max-inline-size: min(24rem, var(--palm-anchored-content-max-width, calc(100vw - 2 * var(--palm-dropdown-menu-viewport-margin) - 2 * var(--palm-control-border-width))));
   max-block-size: var(--palm-anchored-content-max-height);
   padding: var(--palm-space-1);
   overflow: auto;
