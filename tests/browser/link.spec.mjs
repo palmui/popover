@@ -3,7 +3,15 @@ test.beforeEach(async({page})=>{await page.goto('/tests/browser/link.html');awai
 test('preview is keyboard accessible, resolves relative URLs, isolates new tabs and restores focus',async({page})=>{
  const anchor=page.getByRole('link',{name:'Documentation'}),popup=page.getByRole('group',{name:'Preview'});
  await expect(anchor).toHaveAttribute('rel','nofollow noopener');await page.keyboard.press('Tab');await expect(anchor).toBeFocused();
- await expect(popup).toBeVisible();await expect(popup.locator('a')).toHaveAttribute('href',/\/docs\?x=1$/);
+ await expect(popup).toBeVisible();
+ const expected=new URL('/docs?x=1',page.url()).href;
+ await expect(popup.locator('a')).toHaveAttribute('href',expected);
+ await expect(popup.locator('a')).toHaveAttribute('target','_blank');
+ await expect(popup.locator('a')).toHaveAttribute('rel','noopener');
+ const trigger=page.getByRole('button',{name:'Preview',exact:true});
+ const id=await popup.getAttribute('id');expect(id).toBeTruthy();
+ await expect(trigger).toHaveAttribute('aria-controls',id);
+ await expect(trigger).toHaveAttribute('aria-expanded','true');
  await popup.getByRole('button',{name:'Copy'}).focus();await page.keyboard.press('Escape');
  await expect(popup).toHaveCount(0);await expect(anchor).toBeFocused();
  await anchor.hover();await expect(popup).toBeVisible();await page.locator('#outside').click();await expect(popup).toHaveCount(0);
@@ -12,12 +20,22 @@ test('preview excludes unsupported protocols, copies the actual URL and cleans u
  await page.evaluate(()=>{Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.copied=text;}}});});
  const anchor=page.getByRole('link',{name:'Documentation'}),popup=page.getByRole('group',{name:'Preview'});
  await anchor.hover();await expect(popup).toBeVisible();await popup.getByRole('button',{name:'Copy'}).click();
- await expect(popup.getByRole('status')).toHaveText('Copied');expect(await page.evaluate(()=>window.copied)).toContain('/docs?x=1');
+ await expect(popup.getByRole('status')).toHaveText('Copied');
+ expect(await page.evaluate(()=>window.copied)).toBe(new URL('/docs?x=1',page.url()).href);
  await page.evaluate(()=>window.api.link.update({href:'mailto:hello@example.test'}));
  await expect(popup).toHaveCount(0);await expect(page.getByRole('button',{name:'Preview'})).toHaveCount(0);
- await page.evaluate(()=>window.api.link.update({href:'/new'}));await anchor.hover();
- await page.evaluate(()=>{window.api.link.destroy();window.api.link.destroy();});
- await expect(anchor).toHaveCount(0);await expect(popup).toHaveCount(0);await expect(page.locator('#keep')).toHaveText('Keep');
+ await page.evaluate(()=>window.api.link.update({href:'/new'}));
+ await page.getByRole('button',{name:'Preview',exact:true}).click();
+ await expect(popup).toBeVisible();
+ await expect(popup.locator('a')).toHaveAttribute('href',new URL('/new',page.url()).href);
+ expect(await page.evaluate(()=>window.api.link.open)).toBe(true);
+ const original=await popup.elementHandle();
+ try{
+  await page.evaluate(()=>{window.api.link.destroy();window.api.link.destroy();});
+  await expect(anchor).toHaveCount(0);await expect(popup).toHaveCount(0);await expect(page.locator('#keep')).toHaveText('Keep');
+  expect(await original.evaluate(node=>node.isConnected)).toBe(false);
+  expect(await page.evaluate(()=>window.api.link.open)).toBe(false);
+ }finally{await original.dispose();}
 });
 
 for(const mode of ['open','closed']){
