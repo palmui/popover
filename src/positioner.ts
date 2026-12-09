@@ -42,7 +42,8 @@ export function observeAnchoredPosition(options: PositionerOptions): Positioner 
   const previousWidth = panel.style.getPropertyValue(widthProperty);
   const previousPriority = panel.style.getPropertyPriority(widthProperty);
   let ownsWidth = false;
-  let frame: number | undefined, dismissed = false;
+  let frame: number | undefined, dismissed = false, measureAll = false;
+  let measuredScrollHeight: number | undefined;
   function dismiss() {
     if (scope.disposed || dismissed) return;
     dismissed = true;
@@ -51,6 +52,7 @@ export function observeAnchoredPosition(options: PositionerOptions): Positioner 
   function update() {
     if (frame !== undefined) view!.cancelAnimationFrame(frame);
     frame = undefined;
+    measureAll = false;
     if (scope.disposed || dismissed) return;
     if (!anchor.isConnected || !panel.isConnected) { dismiss(); return; }
     const rect = anchor.getBoundingClientRect();
@@ -70,16 +72,31 @@ export function observeAnchoredPosition(options: PositionerOptions): Positioner 
       ownsWidth = true;
     }
     const body = content.getBoundingClientRect();
+    measuredScrollHeight = content.scrollHeight;
     options.onPosition(anchoredPosition({
-      anchor: rect, viewport, width: body.width + borderInline, height: Math.max(body.height, content.scrollHeight) + borderBlock,
+      anchor: rect, viewport, width: body.width + borderInline, height: Math.max(body.height, measuredScrollHeight) + borderBlock,
       margin: lengths.width, gap: lengths.height, borderBlock, placement: options.placement, align: options.align,
       point: options.point, fitAvailableHeight: options.fitAvailableHeight,
       rtl: options.logicalAlignment === true && view!.getComputedStyle(anchor).direction === 'rtl',
     }));
   }
-  function schedule() {
-    if (!scope.disposed && !dismissed && frame === undefined) frame = view!.requestAnimationFrame(update);
+  function scheduleMeasurement(full: boolean) {
+    if (scope.disposed || dismissed) return;
+    measureAll ||= full;
+    if (frame !== undefined) return;
+    frame = view!.requestAnimationFrame(() => {
+      frame = undefined;
+      const full = measureAll;
+      measureAll = false;
+      if (scope.disposed || dismissed) return;
+      if (full || !anchor.isConnected || !panel.isConnected || content.scrollHeight !== measuredScrollHeight) update();
+    });
   }
+  function schedule() { scheduleMeasurement(true); }
+  // An overflowing content box can retain its dimensions while its natural
+  // height changes. Coalesce content mutations with ordinary measurements;
+  // unchanged scroll height alone must not trigger another onPosition call.
+  function scheduleContent() { scheduleMeasurement(false); }
   function scroll(event: Event) {
     if (event.target && event.composedPath().includes(panel)) return;
     if (options.scrollBehavior === 'dismiss') dismiss();
@@ -104,6 +121,13 @@ export function observeAnchoredPosition(options: PositionerOptions): Positioner 
       // border-box size has not changed.
       observer.observe(panel);
     }
+    if (view.MutationObserver) {
+      const observer = new view.MutationObserver(scheduleContent);
+      scope.add(() => observer.disconnect());
+      observer.observe(content, { subtree: true, childList: true, characterData: true, attributes: true });
+    }
+    content.addEventListener('load', scheduleContent, true);
+    scope.add(() => content.removeEventListener('load', scheduleContent, true));
     scope.add(listenToViewport(view, schedule, scroll, options.scrollBehavior === 'dismiss' ? dismiss : schedule, [anchor]));
     if (options.scrollBehavior !== 'dismiss') scope.add(observeAnchorVisibility(anchor, dismiss));
     update();
