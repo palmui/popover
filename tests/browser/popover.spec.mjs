@@ -1,4 +1,4 @@
-import {test,expect} from '@playwright/test';
+import {test,expect} from './coverage-fixture.mjs';
 test.beforeEach(async({page})=>{await page.goto('/tests/browser/fixture.html');await expect(page.locator('body')).toHaveAttribute('data-ready','true');});
 test('native popover positions, restores focus on Escape and cleans up owned attributes',async({page})=>{
  const trigger=page.locator('#trigger'), panel=page.locator('#panel');

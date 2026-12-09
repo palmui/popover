@@ -1,4 +1,4 @@
-import {test,expect} from '@playwright/test';
+import {test,expect} from './coverage-fixture.mjs';
 test.beforeEach(async({page})=>{await page.goto('/tests/browser/link.html');await expect(page.locator('body')).toHaveAttribute('data-ready','true');});
 test('preview is keyboard accessible, resolves relative URLs, isolates new tabs and restores focus',async({page})=>{
  const anchor=page.getByRole('link',{name:'Documentation'}),popup=page.getByRole('group',{name:'Preview'});
