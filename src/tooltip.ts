@@ -44,7 +44,7 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
   tooltipLayer(element).append(popup)
 
   let options = normalize(value)
-  let open = false
+  let open = false, requestedOpen = false, transitioning = false
   let triggerHovered = false
   let popupHovered = false
   let focused = element.matches(':focus-within')
@@ -56,7 +56,7 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
   let stopViewport: Cleanup | undefined
 
   function enabled() {
-    return !!options.text && !options.disabled && !element.matches(':disabled, [aria-disabled="true"]')
+    return element.isConnected && !!options.text && !options.disabled && !element.matches(':disabled, [aria-disabled="true"]')
   }
 
   function describe(add: boolean) {
@@ -69,7 +69,8 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
 
   function position() {
     frame = undefined
-    if (!open || !element.isConnected) return
+    if (!open || disposed) return
+    if (!element.isConnected) { setOpen(false); return }
     const theme = view.getComputedStyle(element)
     for (const token of tooltipTokens) {
       const value = theme.getPropertyValue(token)
@@ -96,7 +97,7 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
   }
 
   function onEscape(event: KeyboardEvent) {
-    if (event.key !== 'Escape' || event.defaultPrevented || popup.style.visibility !== 'visible') return
+    if (!open || disposed || event.key !== 'Escape' || event.defaultPrevented || popup.style.visibility !== 'visible') return
     event.preventDefault()
     event.stopPropagation()
     dismissed = triggerHovered || focused
@@ -104,29 +105,61 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
     setOpen(false)
   }
 
-  function setOpen(next: boolean) {
-    if (open === next) return
-    open = next
-    if (next) {
-      popup.hidden = false
-      if (!popup.matches(':popover-open')) popup.showPopover?.()
-      position()
-      resize?.observe(element)
-      resize?.observe(popup)
-      document.addEventListener('keydown', onEscape, true)
-      stopViewport = listenToViewport(view, schedulePosition, schedulePosition, schedulePosition, [element])
-    } else {
-      popupHovered = false
+  function releaseOpenResources() {
+    resize?.disconnect()
+    document.removeEventListener('keydown', onEscape, true)
+    const stop = stopViewport
+    stopViewport = undefined
+    stop?.()
+    if (frame !== undefined) view.cancelAnimationFrame(frame)
+    frame = undefined
+  }
+
+  function hide() {
+    open = false
+    popupHovered = false
+    releaseOpenResources()
+    try {
       if (popup.matches(':popover-open')) popup.hidePopover?.()
+    } finally {
       popup.hidden = true
       popup.style.visibility = 'hidden'
-      resize?.disconnect()
-      document.removeEventListener('keydown', onEscape, true)
-      stopViewport?.()
-      stopViewport = undefined
-      if (frame !== undefined) view.cancelAnimationFrame(frame)
-      frame = undefined
     }
+  }
+
+  function setOpen(next: boolean) {
+    requestedOpen = next && !disposed
+    if (transitioning) return
+    transitioning = true
+    try {
+      // Synchronous beforetoggle handlers may cancel, disable, reopen or
+      // dispose the binding. Settle their requests after the native operation.
+      while (open !== requestedOpen) {
+        if (!requestedOpen) { hide(); continue }
+        popup.hidden = false
+        if (!popup.matches(':popover-open')) popup.showPopover?.()
+        if (disposed) return
+        // A canceled native opening must not install open-only resources.
+        if (typeof popup.showPopover === 'function' && popup.hasAttribute('popover') && !popup.matches(':popover-open')) {
+          requestedOpen = false
+          popup.hidden = true
+          popup.style.visibility = 'hidden'
+          continue
+        }
+        open = true
+        if (!requestedOpen || !enabled()) { requestedOpen = false; continue }
+        position()
+        resize?.observe(element)
+        resize?.observe(popup)
+        document.addEventListener('keydown', onEscape, true)
+        stopViewport = listenToViewport(view, schedulePosition, schedulePosition, schedulePosition, [element])
+      }
+    } catch (error) {
+      // Disposal from beforetoggle can make the browser throw after
+      // the owned surface was removed. Other native errors propagate.
+      try { hide() } finally { requestedOpen = false }
+      if (!disposed || !(error instanceof view.DOMException)) throw error
+    } finally { transitioning = false }
   }
 
   function cancelTimer() {
@@ -135,12 +168,13 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
   }
 
   function synchronize() {
+    if (disposed) return
     cancelTimer()
     const engaged = triggerHovered || popupHovered || focused
     if (!engaged) dismissed = false
     if (!enabled()) { setOpen(false); return }
     const next = engaged && !dismissed
-    if (next === open) return
+    if (next === requestedOpen) return
     const delay = next ? options.openDelay : options.closeDelay
     if (!delay) setOpen(next)
     else timer = view.setTimeout(() => { timer = undefined; setOpen(next && enabled()) }, delay)
@@ -191,10 +225,9 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
       if (disposed) return
       disposed = true
       cancelTimer()
-      setOpen(false)
       events.abort()
-      describe(false)
-      popup.remove()
+      try { setOpen(false) }
+      finally { releaseOpenResources(); describe(false); popup.remove() }
     },
   }
 }
