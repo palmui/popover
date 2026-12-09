@@ -377,3 +377,70 @@ for (const mode of ['open','closed']) {
   expect(result).toEqual([0,0,1,2,3,4,5,6,6,6]);
  });
 }
+
+
+// Actual browser focus and native top-layer state, including enclosing closed
+// shadow trees. No mocking of focus(), positioning or the focus helpers.
+const popupFocusCases=[
+ ['initial-programmatic',true,'A',1,[true],[true]],
+ ['initial-normal',true,'A',1,[true],[true]],
+ ['initial-close',false,'sibling',1,[false],[true,false]],
+ ['initial-destroy',false,'sibling',1,[false],[true,false]],
+ ['initial-reopen',true,'B',1,[false,true],[true,false,true]],
+ ['initial-inside',true,'inside',1,[true],[true]],
+ ['initial-outside',true,'outside',1,[true],[true]],
+ ['close-normal',false,'trigger',0,[true,false],[true,false]],
+ ['event-sibling',false,'sibling',1,[true,false],[true,false]],
+ ['event-outside',false,'outside',1,[true,false],[true,false]],
+ ['subscriber-sibling',false,'sibling',1,[true,false],[true,false]],
+ ['subscriber-outside',false,'outside',1,[true,false],[true,false]],
+];
+for(const mode of ['document','open','closed']){
+ for(const [scenario,open,focus,entered,events,notified] of popupFocusCases){
+  test('popover preserves current focus intent: '+scenario+' in '+mode,async({page})=>{
+   const errors=[];page.on('pageerror',error=>errors.push(error.message));
+   const result=await page.evaluate(async({mode,scenario})=>{
+    const {mountPopover}=await import('/dist/index.js');
+    const outside=document.createElement('button');outside.textContent='Outside';outside.style.cssText='position:fixed;left:8px;top:8px';document.body.append(outside);
+    const outer=document.createElement('div');outer.style.cssText='position:fixed;left:50px;top:80px;width:500px';document.body.append(outer);
+    let root=outer;
+    if(mode!=='document'){
+     const inner=document.createElement('div');outer.attachShadow({mode:'closed'}).append(inner);
+     root=inner.attachShadow({mode});
+    }
+    const style=document.createElement('style');style.textContent='[popover]{position:fixed;inset:auto;margin:0;padding:0;box-sizing:border-box}[popover][hidden]{display:none!important}.popup-content{width:200px}';root.append(style);
+    const host=document.createElement('div'),trigger=document.createElement('button'),inside=document.createElement('button'),sibling=document.createElement('button'),panel=document.createElement('div'),content=document.createElement('div'),a=document.createElement('input'),b=document.createElement('input');
+    trigger.textContent='Trigger';inside.textContent='Inside root';sibling.textContent='Sibling';a.setAttribute('aria-label','A');b.setAttribute('aria-label','B');content.className='popup-content';panel.append(content);content.append(a,b);host.append(trigger,inside,panel);root.append(host,sibling);
+    // When destroyed, caller-owned markup can be visible and focusable again.
+    if(scenario!=='initial-destroy')panel.hidden=true;
+    let binding,armed=false,entered=0,dead=false,events=[],notified=[];
+    const chooseFocus=()=>{
+     if(scenario==='initial-close'){binding.close(false);sibling.focus();}
+     if(scenario==='initial-destroy'){binding.destroy();dead=true;sibling.focus();}
+     if(scenario==='initial-reopen'){binding.close(false);binding.update({initialFocus:'input[aria-label="B"]'});binding.show();}
+     if(scenario==='initial-inside')inside.focus();
+     if(scenario==='initial-outside')outside.focus();
+    };
+    binding=mountPopover({root:host,trigger,panel,content,closeOnOutside:false,
+     initialFocus:()=>{if(armed&&scenario.startsWith('initial-')){armed=false;entered++;chooseFocus();}return a;},
+     onOpenChange:open=>{events.push(open);if(!open&&armed&&scenario.startsWith('event-')){armed=false;entered++;(scenario.endsWith('outside')?outside:sibling).focus();}}});
+    const stop=binding.subscribe(()=>{const state=binding.getSnapshot().open;notified.push(state);if(!state&&armed&&scenario.startsWith('subscriber-')){armed=false;entered++;(scenario.endsWith('outside')?outside:sibling).focus();}});
+    function read(){
+     const tree=mode==='document'?document:root,active=tree.activeElement;
+     return {open:binding.getSnapshot().open,visible:panel.matches(':popover-open')&&!panel.hidden,aria:trigger.getAttribute('aria-expanded'),controls:trigger.hasAttribute('aria-controls'),
+      focus:document.activeElement===outside?'outside':active===trigger?'trigger':active===a?'A':active===b?'B':active===inside?'inside':active===sibling?'sibling':'other',
+      entered,events:[...events],notified:[...notified],dead,restored:!panel.hasAttribute('popover')};
+    }
+    try{
+     if(scenario==='initial-programmatic')outside.focus();else trigger.focus();
+     if(scenario.startsWith('initial-')){armed=true;binding.show();}
+     else{binding.show();armed=true;binding.close();}
+     return read();
+    }finally{stop();binding.destroy();outer.remove();outside.remove();}
+   },{mode,scenario});
+   const destroyed=scenario==='initial-destroy';
+   expect(result).toEqual({open,visible:open,aria:destroyed?null:String(open),controls:open,focus,entered,events,notified,dead:destroyed,restored:destroyed});
+   expect(errors).toEqual([]);
+  });
+ }
+}

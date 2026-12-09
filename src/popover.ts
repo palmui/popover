@@ -1,4 +1,4 @@
-import { createCleanupScope, createStore, type ReadableStore, type Cleanup } from '@palmui/core';
+import { activeElementInTree, canRestoreFocus, createCleanupScope, createStore, type ReadableStore, type Cleanup } from '@palmui/core';
 import { initialPopupFocus, restorePopupFocus, type PopupInitialFocus } from './focus.js';
 import { observeAnchoredPosition, listenOutside, showNativePopover, hideNativePopover, type Positioner } from './positioner.js';
 import type { Alignment, Placement, Position } from './geometry.js';
@@ -79,15 +79,29 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
   function close(restoreFocus = true) {
     if (!store.getSnapshot().open) return;
     const ticket = ++revision;
-    const focusRoot = panel.getRootNode() as Document | ShadowRoot;
-    const hadFocus = panel.contains(focusRoot.activeElement);
+    const previousFocus = activeElementInTree(panel);
+    const hadFocus = panel.contains(previousFocus);
     release();
     motion.close(!disposed);
     trigger.setAttribute('aria-expanded', 'false'); trigger.removeAttribute('aria-controls');
     store.setSnapshot(Object.freeze({ open: false }));
     if (ticket !== revision) return;
     options.onOpenChange?.(false);
-    if (restoreFocus && hadFocus && !disposed && ticket === revision && !store.getSnapshot().open) restorePopupFocus(trigger);
+    if (restoreFocus && hadFocus && !disposed && ticket === revision && !store.getSnapshot().open && canRestoreFocus(panel, previousFocus ?? undefined)) restorePopupFocus(trigger);
+  }
+  // A programmatic opening can legitimately start with focus in another
+  // tree. Detect a change caused by the initial-focus callback rather than
+  // rejecting that pre-existing focus. Observe enclosing closed roots too.
+  function captureFocus() {
+    const root = panel.getRootNode() as Document | ShadowRoot;
+    const chain: Array<readonly [Document | ShadowRoot, Element | null]> = [];
+    let tree = root;
+    for (;;) {
+      chain.push([tree, tree.activeElement]);
+      if (!('host' in tree)) break;
+      tree = tree.host.getRootNode() as Document | ShadowRoot;
+    }
+    return () => panel.getRootNode() === root && chain.every(([tree, active]) => tree.activeElement === active);
   }
   function show() {
     if (disposed || options.disabled || trigger.matches(':disabled, [aria-disabled="true"]') || store.getSnapshot().open) return;
@@ -104,7 +118,10 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
       if (!current()) return;
       position();
       if (!current()) return;
-      (options.initialFocus ? initialPopupFocus(panel, options.initialFocus) : panel).focus({ preventScroll: true });
+      const initial = options.initialFocus;
+      const unchanged = typeof initial === 'function' ? captureFocus() : undefined;
+      const target = initial ? initialPopupFocus(panel, initial) : panel;
+      if (current() && (!unchanged || unchanged() || canRestoreFocus(panel))) target.focus({ preventScroll: true });
       if (current()) options.onOpenChange?.(true);
     } catch (error) { if (current()) close(false); throw error; }
   }
