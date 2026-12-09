@@ -38,7 +38,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
   const scope=createCleanupScope();
   const store=createStore<MenuState>(Object.freeze({open:false,trigger:null}));
   const triggers=new Map<HTMLElement,Cleanup>();
-  let options={...initial},disposed=false,positioner:Positioner|undefined,anchor:HTMLElement|null=null,point:Point|null=null,revision=0;
+  let options={...initial},disposed=false,positioner:Positioner|undefined,anchor:HTMLElement|null=null,point:Point|null=null,revision=0,openingRevision=0;
   let records=new Map<HTMLButtonElement,MenuItem>();
   let stopOutside:Cleanup|undefined;
   const element=<K extends keyof HTMLElementTagNameMap>(tag:K,cls='')=>{const el=document.createElement(tag);el.className=cls;return el;};
@@ -109,6 +109,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
   }
   function closeCurrent(restore:boolean,ticket:number){
     if(!anchor)return;
+    openingRevision++;
     const previous=anchor,focused=activeElementInTree(panel);
     anchor=null;point=null;stopOutside?.();stopOutside=undefined;release();
     motion.close(!disposed);
@@ -129,21 +130,26 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     if(!current(ticket)||triggers.get(trigger)!==binding||!availableTrigger(trigger))return false;
     motion.prepare();
     if(!current(ticket))return false;
+    // A configuration update of this anchor must not cancel its initial
+    // show/focus work. A different opening or close owns that lifecycle.
+    const opening=++openingRevision;
     anchor=trigger;point=position;
+    const stillOpen=()=>!disposed&&anchor===trigger&&triggers.get(trigger)===binding;
+    const ownsOpening=()=>stillOpen()&&opening===openingRevision;
     try{
       stopOutside?.();stopOutside=listenOutsideInteraction([trigger,panel],()=>close(false));
       render(prepared,ticket);
-      if(!current(ticket)||anchor!==trigger)return false;
+      if(!ownsOpening())return stillOpen();
       panel.setAttribute('aria-label',options.label||'Действия');
       if(trigger.id)panel.setAttribute('aria-labelledby',trigger.id);else panel.removeAttribute('aria-labelledby');
       panel.hidden=false;panel.style.visibility='hidden';showNativePopover(panel);
-      if(!current(ticket)||anchor!==trigger)return false;
+      if(!ownsOpening())return stillOpen();
       publish();
-      if(!current(ticket)||anchor!==trigger)return false;
+      if(!ownsOpening())return stillOpen();
       place();
-      if(current(ticket)&&anchor===trigger&&!focusMenuItem(content,focus==='first'?'Home':'End'))panel.focus();
-      return current(ticket)&&anchor===trigger;
-    }catch(error){if(current(ticket))close(false);throw error;}
+      if(ownsOpening()&&!focusMenuItem(content,focus==='first'?'Home':'End'))panel.focus();
+      return stillOpen();
+    }catch(error){if(ownsOpening())close(false);throw error;}
   }
   function onKey(event:KeyboardEvent){
     if(event.defaultPrevented||event.isComposing)return;

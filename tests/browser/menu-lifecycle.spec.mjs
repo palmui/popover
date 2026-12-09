@@ -105,3 +105,46 @@ for(const scenario of cases){
   expect(errors).toEqual([]);
  });
 }
+
+
+for(const mode of ['document','open','closed']){
+ for(const stage of ['subscriber','connect','reopen']){
+  for(const initialFocus of ['first','last']){
+   test('opening retains current focus intent after '+stage+' update in '+mode+' with '+initialFocus,async({page})=>{
+    const errors=[];page.on('pageerror',error=>errors.push(error.message));
+    const result=await page.evaluate(async({mode,stage,initialFocus})=>{
+     const {mountDropdownMenu}=await import('/dist/index.js');
+     const outer=document.createElement('div');outer.style.cssText='position:fixed;left:40px;top:80px;width:500px';document.body.append(outer);
+     const root=mode==='document'?outer:outer.attachShadow({mode});
+     const style=document.createElement('style');style.textContent='.palm-ui-dropdown-menu{position:fixed;inset:auto;margin:0;padding:0;box-sizing:border-box}.palm-ui-dropdown-menu__content{width:180px}.palm-ui-dropdown-menu__item{display:block;width:100%;height:34px}';root.append(style);
+     const a=document.createElement('button'),host=document.createElement('div');a.textContent='A';root.append(a,host);
+     const initial=[{id:'one',items:[{id:'a',label:'Old first'},{id:'b',label:'Old last'}]}],changed=[{id:'new',items:[{id:'c',label:'New first'},{id:'d',label:'New last'}]}];
+     let menu,entered=0,armed=true,nested=null,events=[];
+     const name='x-palm-menu-opening-probe';
+     function handoff(){
+      if(!armed)return;armed=false;entered++;
+      if(stage==='reopen')nested=menu.open(a,initialFocus==='first'?'last':'first');
+      else menu.update({groups:changed,renderIcon:undefined});
+     }
+     customElements.define(name,class extends HTMLElement{connectedCallback(){handoff();}});
+     menu=mountDropdownMenu(host,{groups:initial,renderIcon:stage==='connect'?()=>document.createElement(name):undefined,onSelect:item=>events.push(item.id)});
+     menu.bindTrigger(a);
+     const stop=menu.subscribe(()=>{if(stage!=='connect'&&menu.getSnapshot().open)handoff();});
+     try{
+      const result=menu.open(a,initialFocus),panel=host.querySelector('[role=menu]'),focused=panel.getRootNode().activeElement;
+      const state={result,open:menu.getSnapshot().open,trigger:menu.getSnapshot().trigger===a,expanded:a.getAttribute('aria-expanded'),visible:!panel.hidden&&panel.matches(':popover-open'),
+       items:[...panel.querySelectorAll('[role=menuitem]')].map(e=>e.textContent),focused:focused?.textContent??null,nested,entered};
+      if(panel.contains(focused))focused.click();
+      return {...state,events,closed:!menu.getSnapshot().open};
+     }finally{stop();menu.destroy();outer.remove();}
+    },{mode,stage,initialFocus});
+    const prefix=stage==='reopen'?'Old':'New';
+    const wanted=stage==='reopen'?(initialFocus==='first'?'last':'first'):initialFocus;
+    const item=stage==='reopen'?(wanted==='first'?'a':'b'):(wanted==='first'?'c':'d');
+    expect(result).toEqual({result:true,open:true,trigger:true,expanded:'true',visible:true,items:[prefix+' first',prefix+' last'],focused:prefix+' '+wanted,
+     nested:stage==='reopen'?true:null,entered:1,events:[item],closed:true});
+    expect(errors).toEqual([]);
+   });
+  }
+ }
+}
