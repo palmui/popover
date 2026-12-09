@@ -40,10 +40,13 @@ window.mountGeometry=({mode,kind='popover',scrollBehavior='reposition',originalW
  const read=()=>{
   const p=panel.getBoundingClientRect(),a=anchor.getBoundingClientRect(),c=content.getBoundingClientRect(),b=control?.getBoundingClientRect();
   const css=getComputedStyle(panel),left=parseFloat(css.borderLeftWidth),right=parseFloat(css.borderRightWidth);
+  const viewport=window.visualViewport;
+  const margin=12,epsilon=.1;
   return {width:p.width,content:c.width,gap:p.top-a.bottom,top:p.top,updates,dismissals,
-   controlFits:b?b.left>=p.left+left-.05&&b.right<=p.right-right+.05:null,
-   inside:c.left>=p.left+left-.05&&c.right<=p.right-right+.05,
-   visualWidth:visualViewport.width,layoutWidth:innerWidth};
+   controlFits:b?b.width>0&&b.height>0&&b.left>=p.left+left-.05&&b.right<=p.right-right+.05:null,
+   inside:c.width>0&&c.height>0&&c.left>=p.left+left-.05&&c.right<=p.right-right+.05,
+   viewportFits:panel.matches(':popover-open')&&p.width>0&&p.height>0&&p.left>=viewport.offsetLeft+margin-epsilon&&p.right<=viewport.offsetLeft+viewport.width-margin+epsilon&&p.top>=viewport.offsetTop+margin-epsilon&&p.bottom<=viewport.offsetTop+viewport.height-margin+epsilon,
+   visualWidth:viewport.width,layoutWidth:innerWidth};
  };
  window.geometryProbe={read,anchorBorder:()=>{anchor.style.borderWidth='9px';},panelBorder:()=>{panel.style.borderWidth='5px';},
   scrollVisual:()=>visualViewport.dispatchEvent(new Event('scroll')),

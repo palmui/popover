@@ -18,13 +18,13 @@ for(const mode of ['document','open','closed']){
  test('popover recovers its intrinsic width after viewport changes in '+mode,async({page})=>{
   await page.setViewportSize({width:240,height:500});
   await probe(page,{mode},async read=>{
-   await expect.poll(read).toMatchObject({width:216,content:214,inside:true});
+   await expect.poll(read).toMatchObject({width:216,content:214,inside:true,viewportFits:true});
    await page.setViewportSize({width:800,height:500});
-   await expect.poll(read).toMatchObject({width:322,content:320,inside:true});
+   await expect.poll(read).toMatchObject({width:322,content:320,inside:true,viewportFits:true});
    await page.setViewportSize({width:300,height:500});
-   await expect.poll(read).toMatchObject({width:276,content:274,inside:true});
+   await expect.poll(read).toMatchObject({width:276,content:274,inside:true,viewportFits:true});
    await page.setViewportSize({width:800,height:500});
-   await expect.poll(read).toMatchObject({width:322,content:320,inside:true});
+   await expect.poll(read).toMatchObject({width:322,content:320,inside:true,viewportFits:true});
   });
  });
  test('positioning follows border-only anchor changes in '+mode,async({page})=>{
@@ -37,9 +37,9 @@ for(const mode of ['document','open','closed']){
  });
  test('positioning follows border-only panel changes in '+mode,async({page})=>{
   await probe(page,{mode},async read=>{
-   await expect.poll(read).toMatchObject({width:322,content:320,inside:true});
+   await expect.poll(read).toMatchObject({width:322,content:320,inside:true,viewportFits:true});
    await page.evaluate(()=>window.geometryProbe.panelBorder());
-   await expect.poll(read).toMatchObject({width:330,content:320,inside:true});
+   await expect.poll(read).toMatchObject({width:330,content:320,inside:true,viewportFits:true});
   });
  });
  test('dismiss behavior includes visual viewport scroll and dismisses once in '+mode,async({page})=>{
@@ -70,13 +70,13 @@ for(const mode of ['document','open','closed']){
    const session=await context.newCDPSession(page);
    try{
     await probe(page,{mode,kind},async read=>{
-     await expect.poll(read).toMatchObject({inside:true,visualWidth:800,layoutWidth:800});
+     await expect.poll(read).toMatchObject({inside:true,viewportFits:true,visualWidth:800,layoutWidth:800});
      const before=await read();
      await session.send('Emulation.setPageScaleFactor',{pageScaleFactor:kind==='popover'?2.5:4});
      const width=kind==='popover'?320:200;
-     await expect.poll(read).toMatchObject({visualWidth:width,layoutWidth:800,width:width-24,inside:true,...(kind==='popover'?{}:{controlFits:true})});
+     await expect.poll(read).toMatchObject({visualWidth:width,layoutWidth:800,width:width-24,inside:true,viewportFits:true,...(kind==='popover'?{}:{controlFits:true})});
      await session.send('Emulation.setPageScaleFactor',{pageScaleFactor:1});
-     await expect.poll(read).toMatchObject({width:before.width,content:before.content,inside:true,visualWidth:800});
+     await expect.poll(read).toMatchObject({width:before.width,content:before.content,inside:true,viewportFits:true,visualWidth:800});
     });
    }finally{
     await session.send('Emulation.setPageScaleFactor',{pageScaleFactor:1});
