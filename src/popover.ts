@@ -38,7 +38,7 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
   const store = createStore<PopoverState>(Object.freeze({ open: false }));
   let options = { ...initial };
   let positioner: Positioner | undefined, outside: Cleanup | undefined, disposed = false;
-  let revision = 0, positionRevision = 0;
+  let revision = 0, positionRevision = 0, nativeOpening = false;
   const saved = new Map<Element, Map<string, string | null>>();
   const motion = createPopupExit(panel, 'palm-ui-popover-native-leave');
   function own(element: Element, name: string, value: string | null) {
@@ -76,13 +76,29 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
     positioner = binding;
     if (options.closeOnOutside !== false) outside = listenOutside(root, () => { if (current()) close(false); });
   }
+  // Removing the native popover attribute during beforetoggle (for example
+  // during destroy) can make the browser throw after disposal has finished.
+  // Never suppress errors belonging to a still-current binding.
+  function cancelledNativeOperation(error: unknown, ticket: number) {
+    return disposed && ticket !== revision && error instanceof panel.ownerDocument.defaultView!.DOMException;
+  }
   function close(restoreFocus = true) {
-    if (!store.getSnapshot().open) return;
+    if (!store.getSnapshot().open) {
+      if (nativeOpening) revision++;
+      return;
+    }
     const ticket = ++revision;
     const previousFocus = activeElementInTree(panel);
     const hadFocus = panel.contains(previousFocus);
     release();
-    motion.close(!disposed);
+    try { motion.close(!disposed); }
+    catch (error) {
+      if (!cancelledNativeOperation(error, ticket)) throw error;
+      return;
+    }
+    // A nested close or destroy during native beforetoggle already owns
+    // publication and cleanup. Do not write attributes or notify again.
+    if (ticket !== revision) return;
     trigger.setAttribute('aria-expanded', 'false'); trigger.removeAttribute('aria-controls');
     store.setSnapshot(Object.freeze({ open: false }));
     if (ticket !== revision) return;
@@ -104,15 +120,31 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
     return () => panel.getRootNode() === root && chain.every(([tree, active]) => tree.activeElement === active);
   }
   function show() {
-    if (disposed || options.disabled || trigger.matches(':disabled, [aria-disabled="true"]') || store.getSnapshot().open) return;
+    if (disposed || nativeOpening || options.disabled || trigger.matches(':disabled, [aria-disabled="true"]') || store.getSnapshot().open) return;
     const ticket = ++revision;
     const current = () => !disposed && ticket === revision && store.getSnapshot().open;
-    motion.prepare();
-    panel.hidden = false;
-    panel.style.visibility = 'hidden';
+    nativeOpening = true;
     try {
-      showNativePopover(panel);
+      motion.prepare();
       if (disposed || ticket !== revision) return;
+      panel.hidden = false;
+      panel.style.visibility = 'hidden';
+      showNativePopover(panel);
+    } catch (error) {
+      if (cancelledNativeOperation(error, ticket)) return;
+      if (!disposed && ticket === revision) panel.hidden = true;
+      throw error;
+    } finally { nativeOpening = false; }
+    if (disposed) return;
+    // The opening beforetoggle event is cancelable; an ignored native show
+    // is not a successful logical opening. Also honor a close/disable that
+    // arrived while the native transition was pending.
+    if (ticket !== revision || options.disabled || trigger.matches(':disabled, [aria-disabled="true"]') ||
+      (typeof panel.showPopover === 'function' && panel.hasAttribute('popover') && !panel.matches(':popover-open'))) {
+      motion.close(false);
+      return;
+    }
+    try {
       trigger.setAttribute('aria-expanded', 'true'); trigger.setAttribute('aria-controls', panel.id);
       store.setSnapshot(Object.freeze({ open: true }));
       if (!current()) return;

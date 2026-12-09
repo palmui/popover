@@ -444,3 +444,63 @@ for(const mode of ['document','open','closed']){
   });
  }
 }
+
+
+for(const mode of ['document','open','closed']){
+ for(const stage of ['blur','before-close','before-open']){
+  for(const action of stage==='before-open'?['destroy','close','disable','prevent']:['destroy','close','disable']){
+   test('popover native transition '+stage+' respects '+action+' in '+mode,async({page})=>{
+    const errors=[];page.on('pageerror',error=>errors.push(error.message));
+    const result=await page.evaluate(async({mode,stage,action})=>{
+     const {mountPopover}=await import('/dist/index.js');
+     const outer=document.createElement('div');outer.style.cssText='position:fixed;left:50px;top:80px;width:500px';document.body.append(outer);
+     let root=outer;
+     if(mode!=='document'){
+      const inner=document.createElement('div');outer.attachShadow({mode:'closed'}).append(inner);root=inner.attachShadow({mode});
+     }
+     const style=document.createElement('style');style.textContent='[popover]{position:fixed;inset:auto;margin:0;padding:0;box-sizing:border-box}[popover][hidden]{display:none!important}.popup-content{width:200px}';root.append(style);
+     const host=document.createElement('div'),trigger=document.createElement('button'),panel=document.createElement('div'),content=document.createElement('div'),input=document.createElement('input');
+     trigger.textContent='Trigger';content.className='popup-content';panel.append(content);content.append(input);host.append(trigger,panel);root.append(host);
+     panel.hidden=action!=='destroy';trigger.setAttribute('aria-expanded','mixed');
+     let armed=false,entered=0,events=[],notified=[],error=null,innerError=null;
+     const binding=mountPopover({root:host,trigger,panel,content,initialFocus:'input',onOpenChange:open=>events.push(open)});
+     const stop=binding.subscribe(()=>notified.push(binding.getSnapshot().open));
+     function act(event){
+      if(!armed)return;armed=false;entered++;
+      try{
+       if(action==='destroy')binding.destroy();
+       if(action==='close')binding.close(false);
+       if(action==='disable')binding.update({disabled:true});
+       if(action==='prevent')event.preventDefault();
+      }catch(e){innerError=e.message;}
+     }
+     function read(){return {open:binding.getSnapshot().open,visible:panel.matches(':popover-open')&&!panel.hidden,aria:trigger.getAttribute('aria-expanded'),controls:trigger.hasAttribute('aria-controls'),
+      entered,events:[...events],notified:[...notified],restored:!panel.hasAttribute('popover'),hidden:panel.hidden,error,innerError};}
+     try{
+      trigger.focus();
+      if(stage==='before-open'){
+       panel.addEventListener('beforetoggle',e=>{if(e.newState==='open')act(e);});
+       armed=true;try{binding.show();}catch(e){error=e.message;}
+      }else{
+       binding.show();
+       if(stage==='blur')input.addEventListener('blur',act);
+       else panel.addEventListener('beforetoggle',e=>{if(e.newState==='closed')act(e);});
+       armed=true;try{binding.close();}catch(e){error=e.message;}
+      }
+      const after=read();
+      let recovery=null;
+      if(action!=='destroy'){binding.update({disabled:false});binding.show();recovery=read();}
+      return {after,recovery};
+     }finally{stop();binding.destroy();outer.remove();}
+    },{mode,stage,action});
+    const destroyed=action==='destroy',notifications=stage==='before-open'?[]:[true,false];
+    const expected={open:false,visible:false,aria:destroyed?'mixed':'false',controls:false,entered:1,
+     events:notifications,notified:notifications,restored:destroyed,hidden:!destroyed,error:null,innerError:null};
+    expect(result.after).toEqual(expected);
+    expect(result.recovery).toEqual(destroyed?null:{...expected,open:true,visible:true,aria:'true',controls:true,hidden:false,
+     events:[...notifications,true],notified:[...notifications,true]});
+    expect(errors).toEqual([]);
+   });
+  }
+ }
+}
