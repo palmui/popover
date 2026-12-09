@@ -51,7 +51,7 @@ for(const scenario of cases){
    const read=()=>{
     const state=menu.getSnapshot(),p=panel();
     return {open:state.open,trigger:state.trigger===a?'A':state.trigger===b?'B':null,logical:[menu.isOpenFor(a),menu.isOpenFor(b)],
-     aria:[a.getAttribute('aria-expanded'),b.getAttribute('aria-expanded')],visible:Boolean(p&&!p.hidden&&p.matches(':popover-open')),
+     aria:[a.getAttribute('aria-expanded'),b.getAttribute('aria-expanded')],hasPopup:[a.getAttribute('aria-haspopup'),b.getAttribute('aria-haspopup')],controls:[a.getAttribute('aria-controls'),b.getAttribute('aria-controls')],menuId:p?.id??null,visible:Boolean(p&&!p.hidden&&p.matches(':popover-open')),
      items:p&&!p.hidden?[...p.querySelectorAll('[role=menuitem]')].map(e=>e.textContent):[],
      focus:document.activeElement===outside?'outside':a.getRootNode().activeElement===a?'A':b.getRootNode().activeElement===b?'B':p?.contains(p.getRootNode().activeElement)?'item':'none'};
    };
@@ -99,9 +99,17 @@ for(const scenario of cases){
   }else{
    expect(result).toMatchObject({error:'factory failed',state:opened('A'),recovered:opened('A'),events:[]});
   }
-  for(const [i,expanded] of result.state.aria.entries()){
-   if(expanded!==null)expect(expanded).toBe(String(result.state.logical[i]));
-  }
+  // Missing aria-expanded used to bypass this assertion for a still-bound
+  // trigger. Derive ownership from the scenario, not the observed attributes.
+  const bound=[action!=='destroy'&&action!=='unbind',action!=='destroy'];
+  const assertAria=state=>{
+   expect(state.aria).toEqual(bound.map((owned,i)=>owned?String(state.logical[i]):null));
+   expect(state.hasPopup).toEqual(bound.map(owned=>owned?'menu':null));
+   if(state.open)expect(state.menuId).toBeTruthy();
+   expect(state.controls).toEqual(bound.map((owned,i)=>owned&&state.logical[i]?state.menuId:null));
+  };
+  assertAria(result.state);
+  if(result.recovered)assertAria(result.recovered);
   expect(errors).toEqual([]);
  });
 }
