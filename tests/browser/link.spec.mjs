@@ -8,7 +8,8 @@ test('preview is keyboard accessible, resolves relative URLs, isolates new tabs 
  await expect(popup.locator('a')).toHaveAttribute('href',expected);
  await expect(popup.locator('a')).toHaveAttribute('target','_blank');
  await expect(popup.locator('a')).toHaveAttribute('rel','noopener');
- const trigger=page.getByRole('button',{name:'Preview',exact:true});
+ // The dedicated trigger is intentionally hidden on hover-capable desktops.
+ const trigger=page.locator('.palm-ui-link-preview__trigger');
  const id=await popup.getAttribute('id');expect(id).toBeTruthy();
  await expect(trigger).toHaveAttribute('aria-controls',id);
  await expect(trigger).toHaveAttribute('aria-expanded','true');
@@ -23,9 +24,10 @@ test('preview excludes unsupported protocols, copies the actual URL and cleans u
  await expect(popup.getByRole('status')).toHaveText('Copied');
  expect(await page.evaluate(()=>window.copied)).toBe(new URL('/docs?x=1',page.url()).href);
  await page.evaluate(()=>window.api.link.update({href:'mailto:hello@example.test'}));
- await expect(popup).toHaveCount(0);await expect(page.getByRole('button',{name:'Preview'})).toHaveCount(0);
+ await expect(popup).toHaveCount(0);await expect(page.locator('.palm-ui-link-preview__trigger')).toHaveCount(0);
  await page.evaluate(()=>window.api.link.update({href:'/new'}));
- await page.getByRole('button',{name:'Preview',exact:true}).click();
+ await page.locator('#outside').hover();
+ await anchor.hover();
  await expect(popup).toBeVisible();
  await expect(popup.locator('a')).toHaveAttribute('href',new URL('/new',page.url()).href);
  expect(await page.evaluate(()=>window.api.link.open)).toBe(true);
