@@ -30,8 +30,20 @@ jobs:
           (cd .dependencies/tokens && npm pack --pack-destination "$RUNNER_TEMP")
       - run: npm install --ignore-scripts --no-save "$RUNNER_TEMP/palmui-core-0.1.0.tgz" "$RUNNER_TEMP/palmui-tokens-0.1.0.tgz"
       - run: npm test
-      - run: npx playwright install --with-deps chromium
+      - name: Install browser engines
+        timeout-minutes: 15
+        run: npx playwright install --with-deps chromium firefox webkit
       - run: npm run test:browser
+      - name: Verify native component contracts in Firefox and WebKit
+        run: npx playwright test --config playwright.compatibility.config.mjs
+      - name: Retain native compatibility evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-compatibility-failures
+          path: test-results/**
+          retention-days: 7
+          if-no-files-found: ignore
       - run: |
           npm pack --pack-destination "$RUNNER_TEMP"
           mkdir "$RUNNER_TEMP/consumer"
