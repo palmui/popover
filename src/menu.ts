@@ -1,4 +1,4 @@
-import { createCleanupScope, createStore, listenOutsideInteraction, type Cleanup, type ReadableStore } from '@palmui/core';
+import { activeElementInTree, canRestoreFocus, createCleanupScope, createStore, listenOutsideInteraction, type Cleanup, type ReadableStore } from '@palmui/core';
 import { observeAnchoredPosition, showNativePopover, type Positioner } from './positioner.js';
 import { focusMenuItem, menuItems, type MenuNavigationKey } from './menu-navigation.js';
 import { restorePopupFocus } from './focus.js';
@@ -38,7 +38,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
   const scope=createCleanupScope();
   const store=createStore<MenuState>(Object.freeze({open:false,trigger:null}));
   const triggers=new Map<HTMLElement,Cleanup>();
-  let options={...initial},disposed=false,positioner:Positioner|undefined,anchor:HTMLElement|null=null,point:Point|null=null;
+  let options={...initial},disposed=false,positioner:Positioner|undefined,anchor:HTMLElement|null=null,point:Point|null=null,revision=0;
   let records=new Map<HTMLButtonElement,MenuItem>();
   let stopOutside:Cleanup|undefined;
   const element=<K extends keyof HTMLElementTagNameMap>(tag:K,cls='')=>{const el=document.createElement(tag);el.className=cls;return el;};
@@ -47,7 +47,9 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
   panel.id=menuId;panel.tabIndex=-1;panel.hidden=true;panel.setAttribute('role','menu');panel.setAttribute('popover','manual');
   panel.style.visibility='hidden';panel.append(content);
   const motion=createPopupExit(panel,'palm-ui-dropdown-menu-leave',()=>{panel.style.visibility='hidden';});
-  function groupsFor(trigger:HTMLElement){return (options.groupsFor?.(trigger)??options.groups).filter(group=>group.items.length);}
+  function groupsFor(trigger:HTMLElement,config=options){return (config.groupsFor?.(trigger)??config.groups).filter(group=>group.items.length);}
+  const current=(ticket:number)=>!disposed&&ticket===revision;
+  const availableTrigger=(trigger:HTMLElement)=>trigger.ownerDocument===document&&trigger.isConnected&&!trigger.matches(':disabled,[aria-disabled="true"]');
   function syncTrigger(trigger:HTMLElement){
     trigger.setAttribute('aria-haspopup','menu');trigger.setAttribute('aria-expanded',String(anchor===trigger));
     if(anchor===trigger)trigger.setAttribute('aria-controls',menuId);else trigger.removeAttribute('aria-controls');
@@ -60,29 +62,35 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     if(anchor&&triggers.has(anchor))syncTrigger(anchor);
     store.setSnapshot(Object.freeze({open:anchor!==null,trigger:anchor}));
   }
-  function render(groups:readonly MenuGroup[]){
-    const previous=(panel.getRootNode() as Document|ShadowRoot).activeElement,wasFocused=panel.contains(previous);
-    const previousItem=previous instanceof view!.HTMLButtonElement?records.get(previous):undefined;
+  // Consumer factories can synchronously close, replace or destroy the menu.
+  // Prepare detached content before adopting a new menu/configuration.
+  function prepare(groups:readonly MenuGroup[],config:MenuOptions,ticket:number){
     const next=new Map<HTMLButtonElement,MenuItem>(),fragment=document.createDocumentFragment();
-    groups.forEach((group,index)=>{
+    for(const [index,group] of groups.entries()){
       if(index){const separator=element('div','palm-ui-dropdown-menu__separator');separator.setAttribute('role','separator');fragment.append(separator);}
       const section=element('div');section.setAttribute('role',group.label?'group':'presentation');
       if(group.label){section.setAttribute('aria-label',group.label);const title=element('div','palm-ui-dropdown-menu__heading');title.textContent=group.label;title.setAttribute('aria-hidden','true');section.append(title);}
-      group.items.forEach(item=>{
+      for(const item of group.items){
         const button=element('button','palm-ui-dropdown-menu__item');button.type='button';button.tabIndex=-1;button.disabled=!!item.disabled;
         button.setAttribute('role',item.checked===undefined?'menuitem':'menuitemradio');
         if(item.checked!==undefined)button.setAttribute('aria-checked',String(item.checked));
         if(item.danger)button.dataset.danger='true';
-        const icon=options.renderIcon?.(item,document);
+        const icon=config.renderIcon?.(item,document);
+        if(!current(ticket))return;
         if(icon){const wrapper=element('span','palm-ui-dropdown-menu__icon');wrapper.setAttribute('aria-hidden','true');wrapper.append(icon);button.append(wrapper);}
         const title=element('span','palm-ui-dropdown-menu__label');title.textContent=item.label;button.append(title);
         if(item.shortcut){const shortcut=element('kbd');shortcut.textContent=item.shortcut;shortcut.setAttribute('aria-hidden','true');button.append(shortcut);}
         section.append(button);next.set(button,item);
-      });
+      }
       fragment.append(section);
-    });
-    records=next;content.replaceChildren(fragment);
-    if(wasFocused){
+    }
+    return current(ticket)?{records:next,fragment}:undefined;
+  }
+  function render(prepared:NonNullable<ReturnType<typeof prepare>>,ticket:number){
+    const previous=activeElementInTree(panel),wasFocused=panel.contains(previous);
+    const previousItem=previous instanceof view!.HTMLButtonElement?records.get(previous):undefined;
+    records=prepared.records;content.replaceChildren(prepared.fragment);
+    if(current(ticket)&&wasFocused&&canRestoreFocus(panel,previous??undefined)){
       const target=[...records].find(([button,item])=>!button.disabled&&item.id===previousItem?.id)?.[0]??menuItems(content)[0]??panel;
       target.focus({preventScroll:true});
     }
@@ -99,28 +107,43 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
       }});
     if(anchor===trigger)positioner=current;else current.destroy();
   }
-  function close(restore=true){
+  function closeCurrent(restore:boolean,ticket:number){
     if(!anchor)return;
-    const previous=anchor;anchor=null;point=null;stopOutside?.();stopOutside=undefined;release();
+    const previous=anchor,focused=activeElementInTree(panel);
+    anchor=null;point=null;stopOutside?.();stopOutside=undefined;release();
     motion.close(!disposed);
+    if(scope.disposed||anchor!==null)return;
     publish();
-    if(restore&&!disposed&&!anchor)restorePopupFocus(previous);
+    if(restore&&current(ticket)&&!anchor&&canRestoreFocus(previous,focused&&panel.contains(focused)?focused:undefined))restorePopupFocus(previous);
   }
+  function close(restore=true){closeCurrent(restore,++revision);}
   function openMenu(trigger:HTMLElement,focus:'first'|'last',position:Point|null){
-    if(disposed||options.disabled||trigger.ownerDocument!==document||!trigger.isConnected||trigger.matches(':disabled,[aria-disabled="true"]'))return false;
-    const groups=groupsFor(trigger);if(!groups.length)return false;
-    if(!triggers.has(trigger))throw new Error('Bind a trigger before opening its menu');
-    if(anchor&&anchor!==trigger)close(false);
+    if(disposed||options.disabled||!availableTrigger(trigger))return false;
+    const ticket=++revision,binding=triggers.get(trigger),config=options;
+    const groups=groupsFor(trigger,config);
+    if(!current(ticket)||triggers.get(trigger)!==binding||!availableTrigger(trigger)||!groups.length)return false;
+    if(!binding)throw new Error('Bind a trigger before opening its menu');
+    const prepared=prepare(groups,config,ticket);
+    if(!prepared||triggers.get(trigger)!==binding||!availableTrigger(trigger))return false;
+    if(anchor&&anchor!==trigger)closeCurrent(false,ticket);
+    if(!current(ticket)||triggers.get(trigger)!==binding||!availableTrigger(trigger))return false;
     motion.prepare();
+    if(!current(ticket))return false;
     anchor=trigger;point=position;
     try{
       stopOutside?.();stopOutside=listenOutsideInteraction([trigger,panel],()=>close(false));
-      render(groups);panel.setAttribute('aria-label',options.label||'Действия');
+      render(prepared,ticket);
+      if(!current(ticket)||anchor!==trigger)return false;
+      panel.setAttribute('aria-label',options.label||'Действия');
       if(trigger.id)panel.setAttribute('aria-labelledby',trigger.id);else panel.removeAttribute('aria-labelledby');
-      panel.hidden=false;panel.style.visibility='hidden';showNativePopover(panel);publish();place();
-      if(anchor===trigger&&!focusMenuItem(content,focus==='first'?'Home':'End'))panel.focus();
-      return anchor===trigger;
-    }catch(error){close(false);throw error;}
+      panel.hidden=false;panel.style.visibility='hidden';showNativePopover(panel);
+      if(!current(ticket)||anchor!==trigger)return false;
+      publish();
+      if(!current(ticket)||anchor!==trigger)return false;
+      place();
+      if(current(ticket)&&anchor===trigger&&!focusMenuItem(content,focus==='first'?'Home':'End'))panel.focus();
+      return current(ticket)&&anchor===trigger;
+    }catch(error){if(current(ticket))close(false);throw error;}
   }
   function onKey(event:KeyboardEvent){
     if(event.defaultPrevented||event.isComposing)return;
@@ -132,7 +155,11 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     if(event.defaultPrevented||!anchor||!(event.target instanceof view!.Element))return;
     const button=event.target.closest<HTMLButtonElement>('button'),item=button?records.get(button):undefined;
     if(!item||item.disabled||button?.disabled)return;
-    const trigger=anchor;close();options.onSelect?.(item,trigger);
+    // Closing restores focus and publishes state before forwarding the action.
+    // Those callbacks may invalidate the item or replace its trigger binding.
+    const trigger=anchor,binding=triggers.get(trigger),callback=options.onSelect,ticket=++revision;
+    closeCurrent(true,ticket);
+    if(current(ticket)&&triggers.get(trigger)===binding&&availableTrigger(trigger)&&!options.disabled)callback?.(item,trigger);
   }
   function bindTrigger(trigger:HTMLElement,config:MenuTriggerOptions={}):Cleanup{
     if(disposed||trigger.ownerDocument!==document)throw new Error('Menu trigger must belong to its active document');
@@ -184,7 +211,18 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     menuId,getSnapshot:store.getSnapshot,subscribe:store.subscribe,bindTrigger,isOpenFor:trigger=>anchor===trigger,
     open:(trigger,focus='first')=>openMenu(trigger,focus,null),openAt:(trigger,position)=>openMenu(trigger,'first',position),
     contextEnabled:()=>options.activation==='context',close,
-    update(next){if(disposed)return;options={...options,...next};if(anchor){const groups=groupsFor(anchor);if(options.disabled||!groups.length)close(false);else{render(groups);place();}}},
+    update(next){
+      if(disposed)return;
+      const ticket=++revision,config={...options,...next},trigger=anchor;
+      if(!trigger){options=config;return;}
+      const groups=config.disabled?[]:groupsFor(trigger,config);
+      if(!current(ticket)||anchor!==trigger)return;
+      if(!groups.length){options=config;closeCurrent(false,ticket);return;}
+      const prepared=prepare(groups,config,ticket);
+      if(!prepared||anchor!==trigger)return;
+      options=config;render(prepared,ticket);
+      if(current(ticket)&&anchor===trigger)place();
+    },
     destroy(){if(disposed)return;disposed=true;try{close(false);}finally{scope.dispose();}},
   };
 }
