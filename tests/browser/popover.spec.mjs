@@ -353,3 +353,27 @@ test('dropdown accepts detached trigger registration and restores original attri
  });
  expect(result).toEqual({bound:true,rejected:true,opened:true,inside:true,closed:true,restored:true});
 });
+
+for (const mode of ['open','closed']) {
+ test('outside interaction distinguishes a shadow host from its protected descendants in '+mode+' roots',async({page})=>{
+  const result=await page.evaluate(async mode=>{
+   const {listenOutside}=await import('/dist/index.js');
+   const outer=document.createElement('div');document.body.prepend(outer);
+   const enclosing=outer.attachShadow({mode:'closed'}),inner=document.createElement('div');enclosing.append(inner);
+   const tree=inner.attachShadow({mode}),surface=document.createElement('div'),protectedButton=document.createElement('button'),slot=document.createElement('slot'),sibling=document.createElement('button');
+   slot.name='content';surface.append(protectedButton,slot);tree.append(surface,sibling);
+   const slotted=document.createElement('button'),unslotted=document.createElement('button');slotted.slot='content';inner.append(slotted,unslotted);
+   const event=new PointerEvent('pointerdown',{bubbles:true,composed:true});
+   const counts=[];let calls=0;
+   const stop=listenOutside(surface,()=>calls++);
+   const send=target=>{target.dispatchEvent(event);counts.push(calls)};
+   try{
+    send(protectedButton);send(slotted);send(sibling);send(inner);send(outer);send(unslotted);send(sibling);
+    inner.dispatchEvent(new FocusEvent('focusin',{bubbles:true,composed:true}));counts.push(calls);
+    stop();send(sibling);send(outer);
+    return counts;
+   }finally{stop();outer.remove();}
+  },mode);
+  expect(result).toEqual([0,0,1,2,3,4,5,6,6,6]);
+ });
+}
