@@ -43,7 +43,8 @@ export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLink
   const copy=make('button','palm-ui-link-preview__copy');copy.type='button';
   const status=make('span','palm-ui-link-preview__sr-only');status.setAttribute('role','status');
   row.append(address,copy);content.append(row,status);panel.append(content);
-  let options={...initial},url='',visible=false,pinned=false,disposed=false,revision=0;
+  let options={...initial},url='',visible=false,pinned=false,disposed=false,revision=0,copyRevision=0;
+  let requestedOpen=false,transitioning=false;
   let timer:ReturnType<typeof setTimeout>|undefined,positioner:Positioner|undefined,stopOutside:Cleanup|undefined;
   const messages=()=>({...linkPreviewLabels,...options.previewLabels});
   const resolve=()=>options.preview?resolveLinkPreviewAddress(options.href,document.baseURI):'';
@@ -52,41 +53,64 @@ export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLink
   function key(event:KeyboardEvent){
     if(event.key!=='Escape'||!visible||event.defaultPrevented)return;
     event.preventDefault();event.stopPropagation();
+    const ticket=revision;
     const restore=panel.contains((panel.getRootNode() as Document|ShadowRoot).activeElement);
     if(restore)(trigger.getClientRects().length?trigger:anchor).focus({preventScroll:true});
-    close();
+    if(!disposed&&ticket===revision)close();
   }
   function release(){const position=positioner,outside=stopOutside;positioner=undefined;stopOutside=undefined;try{position?.destroy();}finally{try{outside?.();}finally{document.removeEventListener('keydown',key,true);}}}
-  function close(){
-    cancel();pinned=false;revision++;
-    if(!visible)return;
-    visible=false;url='';release();hideNativePopover(panel);panel.remove();
+  function hidePanel(){
+    visible=false;url='';release();
     trigger.setAttribute('aria-expanded','false');trigger.removeAttribute('aria-controls');resetCopy();
+    try{hideNativePopover(panel);}
+    catch(error){if(!disposed||!view||!(error instanceof view.DOMException))throw error;}
+    finally{panel.remove();}
   }
-  function show(){
-    cancel();if(disposed||visible)return;
-    const next=resolve();if(!next||!anchor.isConnected||!view)return;
-    url=next;visible=true;revision++;address.href=url;address.title=url;addressText.textContent=url;
-    resetCopy();trigger.setAttribute('aria-expanded','true');trigger.setAttribute('aria-controls',panel.id);
-    panel.style.visibility='hidden';host.append(panel);
+  function openPanel(){
+    const next=resolve();
+    if(disposed||!next||!anchor.isConnected||!view){requestedOpen=pinned=false;return;}
+    const ticket=++revision,current=()=>!disposed&&requestedOpen&&ticket===revision;
+    url=next;address.href=url;address.title=url;addressText.textContent=url;
+    resetCopy();panel.style.visibility='hidden';
     try{
-      showNativePopover(panel);
+      host.append(panel);
+      if(current())showNativePopover(panel);
+      if(!current()){hidePanel();return;}
+      if(typeof panel.showPopover==='function'&&panel.hasAttribute('popover')&&!panel.matches(':popover-open')){
+        requestedOpen=pinned=false;hidePanel();return;
+      }
+      visible=true;trigger.setAttribute('aria-expanded','true');trigger.setAttribute('aria-controls',panel.id);
       const binding=observeAnchoredPosition({anchor,panel,content,align:'center',placement:'top',tokenPrefix:'dropdown-menu',scrollBehavior:'dismiss',
-        onDismiss:close,onPosition(position){if(!visible)return;Object.assign(panel.style,{left:position.left+'px',top:position.top+'px',width:position.width+'px',height:position.height+'px',maxHeight:position.maxHeight+'px',visibility:'visible'});panel.style.setProperty('--palm-anchored-content-max-height',position.contentMaxHeight+'px');}});
-      if(!visible){binding.destroy();return;}positioner=binding;
+        onDismiss:()=>{if(current())close();},onPosition(position){if(!current())return;Object.assign(panel.style,{left:position.left+'px',top:position.top+'px',width:position.width+'px',height:position.height+'px',maxHeight:position.maxHeight+'px',visibility:'visible'});panel.style.setProperty('--palm-anchored-content-max-height',position.contentMaxHeight+'px');}});
+      if(!current()){binding.destroy();hidePanel();return;}
+      positioner=binding;
       stopOutside=listenOutsideInteraction([anchor,trigger,panel],close);document.addEventListener('keydown',key,true);
-    }catch(error){close();throw error;}
+    }catch(error){
+      const canceled=disposed||ticket!==revision;
+      requestedOpen=pinned=false;hidePanel();
+      if(!canceled||!(error instanceof view.DOMException))throw error;
+    }
   }
+  // Native beforetoggle is synchronous. Do not start a second native
+  // transition while the browser is still settling the first one.
+  function settle(){
+    if(transitioning)return;
+    transitioning=true;
+    try{while(visible!==requestedOpen){if(requestedOpen)openPanel();else hidePanel();}}
+    finally{transitioning=false;}
+  }
+  function close(){cancel();pinned=requestedOpen=false;revision++;settle();}
+  function show(){cancel();if(disposed||requestedOpen||!resolve()||!anchor.isConnected||!view)return;requestedOpen=true;settle();}
   function enter(event:PointerEvent){if(event.pointerType!=='mouse')return;cancel();if(!visible&&resolve())timer=setTimeout(show,180);}
   function leave(event:PointerEvent){if(event.pointerType!=='mouse')return;cancel();if(visible&&!pinned)timer=setTimeout(()=>{if(!anchor.matches(':focus-visible')&&!panel.contains((panel.getRootNode() as Document|ShadowRoot).activeElement))close();},240);}
   function focus(){if(anchor.matches(':focus-visible')&&resolve())show();}
-  function toggle(){cancel();if(pinned)close();else{show();pinned=visible;}}
+  function toggle(){cancel();if(pinned)close();else{show();pinned=requestedOpen;}}
   function click(event:MouseEvent){close();options.onClick?.(event);}
   async function copyAddress(){
     if(!visible||!url)return;
-    const ticket=revision,value=url;let success=false;
+    const ticket=revision,attempt=++copyRevision,value=url;let success=false;
     try{const clipboard=view?.navigator.clipboard;if(!clipboard)throw Error('Clipboard unavailable');await clipboard.writeText(value);success=true;}catch{/* Report failure in the live region. */}
-    if(disposed||!visible||revision!==ticket||url!==value)return;
+    if(disposed||!visible||revision!==ticket||copyRevision!==attempt||url!==value)return;
     copy.replaceChildren(icon(document,success?'check':'copy'));
     status.className=success?'palm-ui-link-preview__sr-only':'';status.textContent=messages()[success?'copied':'copyError'];
     positioner?.update();
@@ -109,6 +133,6 @@ export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLink
   anchor.addEventListener('focus',focus);anchor.addEventListener('click',click);trigger.addEventListener('click',toggle);copy.addEventListener('click',copyAddress);
   host.append(anchor);
   try{render();}catch(error){destroy();throw error;}
-  function destroy(){if(disposed)return;disposed=true;close();for(const element of hover){element.removeEventListener('pointerenter',enter);element.removeEventListener('pointerleave',leave);}anchor.removeEventListener('focus',focus);anchor.removeEventListener('click',click);trigger.removeEventListener('click',toggle);copy.removeEventListener('click',copyAddress);anchor.remove();trigger.remove();panel.remove();}
+  function destroy(){if(disposed)return;disposed=true;try{close();}finally{release();for(const element of hover){element.removeEventListener('pointerenter',enter);element.removeEventListener('pointerleave',leave);}anchor.removeEventListener('focus',focus);anchor.removeEventListener('click',click);trigger.removeEventListener('click',toggle);copy.removeEventListener('click',copyAddress);anchor.remove();trigger.remove();panel.remove();}}
   return {element:anchor,get open(){return visible;},update(next){if(disposed)return;const previous=resolve();options={...options,...next};if(previous!==resolve())close();render();if(visible)positioner?.update();},close,destroy};
 }

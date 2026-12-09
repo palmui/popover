@@ -31,7 +31,7 @@ const tooltip = mountTooltip(document.querySelector<HTMLElement>('#help')!, {
 
 ### Link preview
 
-`mountLink(host, options)` renders a native anchor with optional local HTTP(S) address preview. The returned binding supports silent `update`, `close` and idempotent `destroy`. Preview never fetches a remote page. `resolveLinkRel` isolates new tabs and `resolveLinkPreviewAddress` resolves only HTTP(S) addresses. Load `@palmui/styles/link.css` and `@palmui/popover/link-preview.css` with tokens.
+`mountLink(host, options)` renders a native anchor with optional local HTTP(S) address preview. The returned binding supports silent `update`, `close` and idempotent `destroy`. Native opening must complete successfully before the preview reports itself open. Requests made by synchronous native transition callbacks settle after that transition, before the outer operation returns. An obsolete copy completion cannot replace feedback for a newer attempt or preview. Preview never fetches a remote page. `resolveLinkRel` isolates new tabs and `resolveLinkPreviewAddress` resolves only HTTP(S) addresses. Load `@palmui/styles/link.css` and `@palmui/popover/link-preview.css` with tokens.
 
 ## Component guides
 
