@@ -42,7 +42,6 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
   popup.hidden = true
   content.className = 'palm-ui-tooltip__content'
   popup.append(content)
-  tooltipLayer(element).append(popup)
 
   let options = normalize(value)
   let open = false, requestedOpen = false, transitioning = false
@@ -192,23 +191,6 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
 
   const events = new view.AbortController()
   const listener = { signal: events.signal }
-  element.addEventListener('pointerenter', event => setTriggerHover(true, event), listener)
-  element.addEventListener('pointerleave', event => setTriggerHover(false, event), listener)
-  element.addEventListener('focusin', () => { focused = true; synchronize() }, listener)
-  element.addEventListener('focusout', event => {
-    focused = event.relatedTarget instanceof view.Node && element.contains(event.relatedTarget)
-    synchronize()
-  }, listener)
-  popup.addEventListener('pointerenter', event => {
-    if (event.pointerType === 'touch') return
-    popupHovered = true
-    synchronize()
-  }, listener)
-  popup.addEventListener('pointerleave', event => {
-    popupHovered = false
-    if (event.relatedTarget instanceof view.Node && element.contains(event.relatedTarget)) triggerHovered = true
-    synchronize()
-  }, listener)
 
   function update(next: TooltipBinding) {
     if (disposed) return
@@ -220,17 +202,41 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
     schedulePosition()
   }
 
-  update(value)
-  return {
-    update,
-    dispose() {
-      if (disposed) return
-      disposed = true
-      cancelTimer()
-      events.abort()
-      try { setOpen(false) }
-      finally { releaseOpenResources(); describe(false); popup.remove() }
-    },
+  function dispose() {
+    if (disposed) return
+    disposed = true
+    cancelTimer()
+    events.abort()
+    try { setOpen(false) }
+    finally { releaseOpenResources(); describe(false); popup.remove() }
   }
+
+  // Do not publish an owned surface until its prerequisites have been
+  // created. Roll back partial listener registration and initial opening.
+  try {
+    tooltipLayer(element).append(popup)
+    element.addEventListener('pointerenter', event => setTriggerHover(true, event), listener)
+    element.addEventListener('pointerleave', event => setTriggerHover(false, event), listener)
+    element.addEventListener('focusin', () => { focused = true; synchronize() }, listener)
+    element.addEventListener('focusout', event => {
+      focused = event.relatedTarget instanceof view.Node && element.contains(event.relatedTarget)
+      synchronize()
+    }, listener)
+    popup.addEventListener('pointerenter', event => {
+      if (event.pointerType === 'touch') return
+      popupHovered = true
+      synchronize()
+    }, listener)
+    popup.addEventListener('pointerleave', event => {
+      popupHovered = false
+      if (event.relatedTarget instanceof view.Node && element.contains(event.relatedTarget)) triggerHovered = true
+      synchronize()
+    }, listener)
+    update(value)
+  } catch (error) {
+    dispose()
+    throw error
+  }
+  return { update, dispose }
 }
 
