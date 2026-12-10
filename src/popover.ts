@@ -85,6 +85,7 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
     return disposed && ticket !== revision && error instanceof panel.ownerDocument.defaultView!.DOMException;
   }
   function close(restoreFocus = true) {
+    if (scope.disposed) return;
     if (!store.getSnapshot().open) {
       if (nativeOpening) revision++;
       return;
@@ -200,7 +201,15 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
       if (disposed) return;
       disposed = true;
       revision++;
-      try { close(false); } finally { try { motion.finish(); release(); scope.dispose(); } finally { store.destroy(); } }
+      // Each remaining cleanup must run even when a native close fails.
+      try { close(false); }
+      finally {
+        try { motion.finish(); }
+        finally {
+          try { release(); }
+          finally { try { scope.dispose(); } finally { store.destroy(); } }
+        }
+      }
     },
   };
 }
