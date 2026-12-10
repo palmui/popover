@@ -116,7 +116,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     anchor=null;point=null;stopOutside?.();stopOutside=undefined;release();
     motion.close(!disposed);
     if(scope.disposed||anchor!==null)return;
-    publish();
+    if(store.getSnapshot().open)publish();
     if(restore&&current(ticket)&&!anchor&&canRestoreFocus(previous,focused&&panel.contains(focused)?focused:undefined))restorePopupFocus(previous);
   }
   function close(restore=true){closeCurrent(restore,++revision);}
@@ -146,6 +146,11 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
       if(trigger.id)panel.setAttribute('aria-labelledby',trigger.id);else panel.removeAttribute('aria-labelledby');
       panel.hidden=false;panel.style.visibility='hidden';showNativePopover(panel);
       if(!ownsOpening())return stillOpen();
+      // A canceled native beforetoggle must not publish an open menu or
+      // suppress the caller's default context-menu action.
+      if(typeof panel.showPopover==='function'&&panel.hasAttribute('popover')&&!panel.matches(':popover-open')){
+        closeCurrent(false,ticket);return false;
+      }
       publish();
       if(!ownsOpening())return stillOpen();
       place();
