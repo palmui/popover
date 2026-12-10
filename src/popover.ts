@@ -184,8 +184,9 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
     panel.setAttribute('popover', 'manual'); panel.setAttribute('role', panel.getAttribute('role') ?? 'dialog');
     if (!panel.hasAttribute('tabindex')) panel.tabIndex = -1;
     panel.hidden = true; trigger.setAttribute('aria-haspopup', 'dialog'); trigger.setAttribute('aria-expanded', 'false'); trigger.removeAttribute('aria-controls');
-    trigger.addEventListener('click', click); root.addEventListener('keydown', key); panel.addEventListener('click', closeButton);
+    // Register rollback before the first listener: a later registration may fail.
     scope.add(() => { trigger.removeEventListener('click', click); root.removeEventListener('keydown', key); panel.removeEventListener('click', closeButton); });
+    trigger.addEventListener('click', click); root.addEventListener('keydown', key); panel.addEventListener('click', closeButton);
     if (initial.defaultOpen) show();
   } catch (error) { try { release(); hideNativePopover(panel); } finally { scope.dispose(); store.destroy(); } throw error; }
   return { getSnapshot: store.getSnapshot, subscribe: store.subscribe, show, close, toggle,
