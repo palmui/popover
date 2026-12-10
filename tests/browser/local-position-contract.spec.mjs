@@ -10,18 +10,22 @@ async function runLocalPositionCase(scenario) {
   function near(actual, expected, message) {
     if (!Number.isFinite(actual) || Math.abs(actual - expected) > 0.00001) throw new Error(message + ': expected ' + expected + ', got ' + actual)
   }
-  function verify(panel, content, panelFactor, contentFactor, fallback = false) {
+  function verify(panel, content, panelFactor, contentFactor, fallback = false, topology = 'ordinary') {
+    const nativePanel = panel.currentCSSZoom, nativeContent = content.currentCSSZoom
     // Simulate only the missing native capability; computed styles, slots and
     // shadow ancestry are supplied by the actual browser, not a fake DOM.
     if (fallback) for (const element of [panel, content]) {
       Object.defineProperty(element, 'currentCSSZoom', { configurable: true, value: undefined })
     }
+    const context = JSON.stringify({ topology, fallback, nativePanel: nativePanel ?? null, nativeContent: nativeContent ?? null,
+      hasNative: 'currentCSSZoom' in Element.prototype, assignedSlot: panel.assignedSlot?.tagName ?? null,
+      panelFactor, contentFactor, panelWidth: panel.getBoundingClientRect().width, contentWidth: content.getBoundingClientRect().width })
     const local = localPopupPosition(position, panel, content)
     eq(local.placement, 'right', 'placement is unchanged')
     for (const key of ['left', 'top', 'width', 'height', 'maxHeight']) {
-      near(local[key], position[key] / panelFactor, 'panel-local ' + key)
+      near(local[key], position[key] / panelFactor, 'panel-local ' + key + ' ' + context)
     }
-    near(local.contentMaxHeight, 216 / contentFactor, 'content-local height cap')
+    near(local.contentMaxHeight, 216 / contentFactor, 'content-local height cap ' + context)
     eq(JSON.stringify(position), snapshot, 'viewport position remains unchanged')
   }
   function node(parent, zoom = 1) {
@@ -49,7 +53,7 @@ async function runLocalPositionCase(scenario) {
         const panel = node(innerTree, 2), content = node(panel, 0.5)
         near(panel.getBoundingClientRect().width, 240, 'nested panel is scaled by both hosts')
         near(content.getBoundingClientRect().width, 120, 'nested content has independent zoom')
-        verify(panel, content, 3, 1.5, fallback); host.remove()
+        verify(panel, content, 3, 1.5, fallback, 'nested-' + mode); host.remove()
       }
       for (const [mode, fallback] of [['open', false], ['open', true], ['closed', false]]) {
         const host = node(sandbox, 2), tree = host.attachShadow({ mode })
@@ -57,7 +61,7 @@ async function runLocalPositionCase(scenario) {
         const panel = node(host, 0.5), content = node(panel, 2)
         near(panel.getBoundingClientRect().width, 120, 'slotted panel includes shadow wrapper zoom')
         near(content.getBoundingClientRect().width, 240, 'slotted content includes composed ancestry')
-        verify(panel, content, 1.5, 3, fallback); host.remove()
+        verify(panel, content, 1.5, 3, fallback, 'slotted-' + mode); host.remove()
       }
     } else if (scenario === 'non-zoom transforms and detached documents') {
       for (const fallback of [false, true]) {
