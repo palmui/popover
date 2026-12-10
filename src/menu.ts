@@ -199,19 +199,26 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
       if(event.key==='Escape'&&anchor===trigger){event.preventDefault();event.stopPropagation();close();return;}
       if(!config.contextOnly&&(event.key==='ArrowDown'||event.key==='ArrowUp')){if(openMenu(trigger,event.key==='ArrowUp'?'last':'first',null))event.preventDefault();}
     }
-    if(!trigger.id){
-      // A caller may register a trigger before inserting it into a tree.
-      // Detached element roots do not implement getElementById.
-      let id:string;const tree=trigger.getRootNode() as Element|Document|DocumentFragment;
-      do{id=menuId+'-trigger-'+ ++sequence;}while(document.getElementById(id)||tree.querySelector('#'+id));
-      trigger.id=id;
-    }
-    if(context()&&trigger.tabIndex<0&&!trigger.hasAttribute('tabindex'))trigger.tabIndex=0;
-    trigger.addEventListener('click',click);trigger.addEventListener('contextmenu',contextmenu);trigger.addEventListener('keydown',key);
-    function detach(){if(!active)return;active=false;triggers.delete(trigger);if(anchor===trigger)close(false);
+    function detach(){
+      if(!active)return;active=false;triggers.delete(trigger);
+      // Release the trigger before publishing close: subscribers may bind it
+      // again or throw, and the retired owner must not touch their resources.
       trigger.removeEventListener('click',click);trigger.removeEventListener('contextmenu',contextmenu);trigger.removeEventListener('keydown',key);
-      for(const [name,value] of original){if(value===null)trigger.removeAttribute(name);else trigger.setAttribute(name,value);}}
-    triggers.set(trigger,detach);syncTrigger(trigger);return detach;
+      for(const [name,value] of original){if(value===null)trigger.removeAttribute(name);else trigger.setAttribute(name,value);}
+      if(anchor===trigger)close(false);
+    }
+    try{
+      if(!trigger.id){
+        // A caller may register a trigger before inserting it into a tree.
+        // Detached element roots do not implement getElementById.
+        let id:string;const tree=trigger.getRootNode() as Element|Document|DocumentFragment;
+        do{id=menuId+'-trigger-'+ ++sequence;}while(document.getElementById(id)||tree.querySelector('#'+id));
+        trigger.id=id;
+      }
+      if(context()&&trigger.tabIndex<0&&!trigger.hasAttribute('tabindex'))trigger.tabIndex=0;
+      trigger.addEventListener('click',click);trigger.addEventListener('contextmenu',contextmenu);trigger.addEventListener('keydown',key);
+      triggers.set(trigger,detach);syncTrigger(trigger);return detach;
+    }catch(error){detach();throw error;}
   }
   try{
     mounted.add(host);scope.add(()=>mounted.delete(host));host.append(panel);scope.add(()=>panel.remove());
