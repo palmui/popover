@@ -243,6 +243,16 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
       options=config;render(prepared,ticket);
       if(current(ticket)&&anchor===trigger)place();
     },
-    destroy(){if(disposed)return;disposed=true;try{close(false);}finally{scope.dispose();}},
+    destroy(){
+      if(disposed)return;disposed=true;
+      const errors:unknown[]=[];
+      try{close(false);}catch(error){errors.push(error);}
+      // Native close may fail, or destroy may run inside its beforetoggle.
+      // Settle the retired snapshot before releasing its store.
+      try{if(store.getSnapshot().open)publish();}catch(error){errors.push(error);}
+      try{scope.dispose();}catch(error){errors.push(error);}
+      if(errors.length===1)throw errors[0];
+      if(errors.length>1)throw new AggregateError(errors,'Dropdown menu destruction failed');
+    },
   };
 }
