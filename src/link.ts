@@ -45,7 +45,7 @@ export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLink
   const status=make('span','palm-ui-link-preview__sr-only');status.setAttribute('role','status');
   row.append(address,copy);content.append(row,status);panel.append(content);
   let options={...initial},url='',visible=false,pinned=false,disposed=false,revision=0,copyRevision=0;
-  let requestedOpen=false,transitioning=false;
+  let requestedOpen=false,transitioning=false,renderRevision=0;
   let timer:ReturnType<typeof setTimeout>|undefined,positioner:Positioner|undefined,stopOutside:Cleanup|undefined;
   const messages=()=>({...linkPreviewLabels,...options.previewLabels});
   const resolve=()=>options.preview?resolveLinkPreviewAddress(options.href,document.baseURI):'';
@@ -117,17 +117,35 @@ export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLink
     positioner?.update();
   }
   function optionalAttr(el:Element,key:string,value:string|undefined){if(value===undefined)el.removeAttribute(key);else el.setAttribute(key,value);}
-  function render(){
+  function render(ticket=++renderRevision){
+    const current=()=>!disposed&&ticket===renderRevision;
+    if(!current())return;
     const labels=messages();
     anchor.setAttribute('href',options.href);optionalAttr(anchor,'target',options.target);optionalAttr(anchor,'rel',resolveLinkRel(options.target,options.rel));
     anchor.dataset.variant=options.variant??'accent';anchor.dataset.underline=options.underline??'always';anchor.dataset.underlineStyle=options.underlineStyle??'solid';
     const children:Node[]=[];
-    if(options.renderLeading){const leading=make('span','palm-ui-link__icon palm-ui-link__icon--leading');leading.setAttribute('aria-hidden','true');leading.append(options.renderLeading(document));children.push(leading);}
+    if(options.renderLeading){
+      const leading=make('span','palm-ui-link__icon palm-ui-link__icon--leading');leading.setAttribute('aria-hidden','true');
+      const node=options.renderLeading(document);
+      if(!current())return;
+      leading.append(node);
+      if(!current())return;
+      children.push(leading);
+    }
     label.textContent=options.text;children.push(label);
-    if(options.external||options.renderTrailing){const trailing=make('span','palm-ui-link__icon palm-ui-link__icon--trailing');trailing.setAttribute('aria-hidden','true');trailing.append(options.renderTrailing?.(document)??icon(document,'arrow'));children.push(trailing);}
+    if(options.external||options.renderTrailing){
+      const trailing=make('span','palm-ui-link__icon palm-ui-link__icon--trailing');trailing.setAttribute('aria-hidden','true');
+      const node=options.renderTrailing?.(document)??icon(document,'arrow');
+      if(!current())return;
+      trailing.append(node);
+      if(!current())return;
+      children.push(trailing);
+    }
+    // Connecting a consumer-provided icon may synchronously supersede this render.
     anchor.replaceChildren(...children);
+    if(!current())return;
     trigger.setAttribute('aria-label',labels.preview);trigger.setAttribute('aria-expanded',String(visible));copy.setAttribute('aria-label',labels.copy);panel.setAttribute('aria-label',labels.preview);
-    if(resolve()){if(trigger.parentNode!==host)host.insertBefore(trigger,anchor);}else{close();trigger.remove();}
+    if(resolve()){if(trigger.parentNode!==host)host.insertBefore(trigger,anchor);}else{close();if(current())trigger.remove();}
   }
   const hover: readonly HTMLElement[] = [anchor, trigger, panel];
   for(const element of hover){element.addEventListener('pointerenter',enter);element.addEventListener('pointerleave',leave);}
@@ -135,5 +153,5 @@ export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLink
   host.append(anchor);
   try{render();}catch(error){destroy();throw error;}
   function destroy(){if(disposed)return;disposed=true;try{close();}finally{release();for(const element of hover){element.removeEventListener('pointerenter',enter);element.removeEventListener('pointerleave',leave);}anchor.removeEventListener('focus',focus);anchor.removeEventListener('click',click);trigger.removeEventListener('click',toggle);copy.removeEventListener('click',copyAddress);anchor.remove();trigger.remove();panel.remove();}}
-  return {element:anchor,get open(){return visible;},update(next){if(disposed)return;const previous=resolve();options={...options,...next};if(previous!==resolve())close();render();if(visible)positioner?.update();},close,destroy};
+  return {element:anchor,get open(){return visible;},update(next){if(disposed)return;const ticket=++renderRevision,previous=resolve();options={...options,...next};if(previous!==resolve())close();render(ticket);if(!disposed&&ticket===renderRevision&&visible)positioner?.update();},close,destroy};
 }
