@@ -13,6 +13,24 @@ export function nextMenuIndex(length:number,index:number,key:MenuNavigationKey):
 export function menuItems(container:HTMLElement):HTMLButtonElement[] {
   return [...container.querySelectorAll<HTMLButtonElement>('.palm-ui-dropdown-menu__item:not(:disabled)')].filter(availablePopupFocus);
 }
+// The browser may reject focus for reasons hidden from a DOM-tree scan,
+// including closed slots and document modality. A synchronous application
+// focus handoff is a handled operation, not a reason to try another item.
+function requestFocus(target:HTMLButtonElement):boolean {
+  const root=target.getRootNode() as Document|ShadowRoot,document=target.ownerDocument;
+  const previous=root.activeElement,previousDocument=document.activeElement;
+  let received=false;
+  const observe=()=>{received=true;};
+  try{
+    root.addEventListener('focus',observe,true);
+    if(root!==document)document.addEventListener('focus',observe,true);
+    target.focus();
+  }finally{
+    try{root.removeEventListener('focus',observe,true);}
+    finally{if(root!==document)document.removeEventListener('focus',observe,true);}
+  }
+  return received||root.activeElement===target||root.activeElement!==previous||document.activeElement!==previousDocument;
+}
 export function focusMenuItem(container:HTMLElement,key:MenuNavigationKey):boolean {
   const items=[...container.querySelectorAll<HTMLButtonElement>('.palm-ui-dropdown-menu__item:not(:disabled)')];
   const length=items.length;
@@ -25,7 +43,7 @@ export function focusMenuItem(container:HTMLElement,key:MenuNavigationKey):boole
   // Only inspect candidates until a target is found; visibility is never cached.
   for(let visited=0;visited<length;visited++){
     const target=items[index];
-    if(target&&availablePopupFocus(target)){target.focus();return true;}
+    if(target&&availablePopupFocus(target)&&requestFocus(target))return true;
     index=nextMenuIndex(length,index,backwards?'ArrowUp':'ArrowDown');
   }
   return false;
