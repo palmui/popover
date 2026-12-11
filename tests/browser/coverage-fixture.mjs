@@ -19,7 +19,9 @@ export const test = base.extend({
         } catch { return false; }
       });
       if (!entries.length) throw new Error('No package module coverage captured: ' + info.title);
-      await writeFile(info.outputPath('browser-coverage.json'), JSON.stringify(entries));
+      const path = info.outputPath('browser-coverage.json');
+      await writeFile(path, JSON.stringify(entries));
+      await info.attach('palmui-browser-coverage', { path, contentType: 'application/json' });
     }
   }, { auto: true }],
 });
