@@ -202,7 +202,15 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
     for (const [element, names] of [[panel, ['style','hidden','data-placement','id','popover','role','tabindex','data-palm-native-motion']], [trigger,['aria-expanded','aria-controls','aria-haspopup']]] as const) {
       for (const name of names) own(element, name, element.getAttribute(name));
     }
-    scope.add(() => { for (const [element, attrs] of saved) for (const [name, value] of attrs) { if (value === null) element.removeAttribute(name); else element.setAttribute(name, value); } });
+    scope.add(() => {
+      for (const [element, attrs] of saved) for (const [name, value] of attrs) {
+        if (value === null) {
+          // Synchronize lazily serialized CSSOM attributes before removing them.
+          // WebKit can otherwise materialize an empty style attribute afterwards.
+          if (element.hasAttribute(name)) element.removeAttribute(name);
+        } else element.setAttribute(name, value);
+      }
+    });
     if (!panel.id) {
       let id: string;
       do { id = 'palm-ui-popover-' + ++sequence; } while (tree.getElementById(id));
