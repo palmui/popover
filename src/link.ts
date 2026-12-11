@@ -123,27 +123,30 @@ export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLink
     positioner?.update();
   }
   function optionalAttr(el:Element,key:string,value:string|undefined){if(value===undefined)el.removeAttribute(key);else el.setAttribute(key,value);}
-  function render(ticket=++renderRevision){
+  function prepareIcons(config:NativeLinkOptions,ticket:number){
+    const leading=config.renderLeading?.(document);
+    if(disposed||ticket!==renderRevision)return;
+    const trailing=config.external||config.renderTrailing?config.renderTrailing?.(document)??icon(document,'arrow'):undefined;
+    if(disposed||ticket!==renderRevision)return;
+    return {leading,trailing};
+  }
+  function render(ticket:number,prepared:NonNullable<ReturnType<typeof prepareIcons>>){
     const current=()=>!disposed&&ticket===renderRevision;
     if(!current())return;
     const labels=messages();
     anchor.setAttribute('href',options.href);optionalAttr(anchor,'target',options.target);optionalAttr(anchor,'rel',resolveLinkRel(options.target,options.rel));
     anchor.dataset.variant=options.variant??'accent';anchor.dataset.underline=options.underline??'always';anchor.dataset.underlineStyle=options.underlineStyle??'solid';
     const children:Node[]=[];
-    if(options.renderLeading){
+    if(prepared.leading){
       const leading=make('span','palm-ui-link__icon palm-ui-link__icon--leading');leading.setAttribute('aria-hidden','true');
-      const node=options.renderLeading(document);
-      if(!current())return;
-      leading.append(node);
+      leading.append(prepared.leading);
       if(!current())return;
       children.push(leading);
     }
     label.textContent=options.text;children.push(label);
-    if(options.external||options.renderTrailing){
+    if(prepared.trailing){
       const trailing=make('span','palm-ui-link__icon palm-ui-link__icon--trailing');trailing.setAttribute('aria-hidden','true');
-      const node=options.renderTrailing?.(document)??icon(document,'arrow');
-      if(!current())return;
-      trailing.append(node);
+      trailing.append(prepared.trailing);
       if(!current())return;
       children.push(trailing);
     }
@@ -157,7 +160,19 @@ export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLink
   for(const element of hover){element.addEventListener('pointerenter',enter);element.addEventListener('pointerleave',leave);}
   anchor.addEventListener('focus',focus);anchor.addEventListener('click',click);trigger.addEventListener('click',toggle);copy.addEventListener('click',copyAddress);
   host.append(anchor);
-  try{render();}catch(error){destroy();throw error;}
+  try{update({});}catch(error){destroy();throw error;}
   function destroy(){if(disposed)return;disposed=true;try{close();}finally{release();for(const element of hover){element.removeEventListener('pointerenter',enter);element.removeEventListener('pointerleave',leave);}anchor.removeEventListener('focus',focus);anchor.removeEventListener('click',click);trigger.removeEventListener('click',toggle);copy.removeEventListener('click',copyAddress);anchor.remove();trigger.remove();panel.remove();}}
-  return {element:anchor,get open(){return visible;},update(next){if(disposed)return;const ticket=++renderRevision,previous=resolve();options={...options,...next};if(previous!==resolve())close();render(ticket);if(!disposed&&ticket===renderRevision&&visible)positioner?.update();},close,destroy};
+  function update(next:Partial<NativeLinkOptions>){
+    if(disposed)return;
+    const ticket=++renderRevision,config={...options,...next};
+    // Resolve both consumer factories before changing the committed link,
+    // moving their nodes or closing a preview of the previous address.
+    const prepared=prepareIcons(config,ticket);
+    if(!prepared)return;
+    const previous=resolve();options=config;
+    if(previous!==resolve())close();
+    render(ticket,prepared);
+    if(!disposed&&ticket===renderRevision&&visible)positioner?.update();
+  }
+  return {element:anchor,get open(){return visible;},update,close,destroy};
 }
