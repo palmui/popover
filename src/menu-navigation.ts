@@ -5,7 +5,8 @@ export function nextMenuIndex(length:number,index:number,key:MenuNavigationKey):
   if(key==='End')return length-1;
   if(key!=='ArrowDown'&&key!=='ArrowUp')return -1;
   if(!Number.isSafeInteger(index)||index<0||index>=length)return key==='ArrowUp'?length-1:0;
-  return (index+(key==='ArrowUp'?-1:1)+length)%length;
+  // Avoid an unsafe intermediate sum for valid, large integer lengths.
+  return key==='ArrowUp'?(index===0?length-1:index-1):(index===length-1?0:index+1);
 }
 export function menuItems(container:HTMLElement):HTMLButtonElement[] {
   return [...container.querySelectorAll<HTMLButtonElement>('.palm-ui-dropdown-menu__item:not(:disabled)')].filter(item=>!item.closest('[hidden], [inert]')&&item.getClientRects().length>0&&item.ownerDocument.defaultView?.getComputedStyle(item).visibility==='visible');
