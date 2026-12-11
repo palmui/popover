@@ -130,6 +130,13 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
   }
 
   function setOpen(next: boolean) {
+    // Removing a hovered element need not dispatch pointerleave. An observed
+    // detachment invalidates engagement, including a pending opening.
+    if (!element.isConnected) {
+      triggerHovered = popupHovered = focused = dismissed = false
+      cancelTimer()
+      next = false
+    }
     requestedOpen = next && !disposed
     if (transitioning) return
     transitioning = true
@@ -143,13 +150,13 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
         if (disposed) return
         // A canceled native opening must not install open-only resources.
         if (typeof popup.showPopover === 'function' && popup.hasAttribute('popover') && !popup.matches(':popover-open')) {
-          requestedOpen = false
+          setOpen(false)
           popup.hidden = true
           popup.style.visibility = 'hidden'
           continue
         }
         open = true
-        if (!requestedOpen || !enabled()) { requestedOpen = false; continue }
+        if (!requestedOpen || !enabled()) { setOpen(false); continue }
         // Each opening owns its resources, including partial registration.
         const scope = createCleanupScope()
         openScope = scope
