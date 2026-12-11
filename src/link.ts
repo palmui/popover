@@ -61,11 +61,17 @@ export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLink
   }
   function release(){const position=positioner,outside=stopOutside;positioner=undefined;stopOutside=undefined;try{position?.destroy();}finally{try{outside?.();}finally{document.removeEventListener('keydown',key,true);}}}
   function hidePanel(){
-    visible=false;url='';release();
+    visible=false;url='';
+    const errors:unknown[]=[];
+    // Positioning cleanup can fail after releasing its own resources. Still
+    // collapse the trigger and remove the native panel, retaining all errors.
+    try{release();}catch(error){errors.push(error);}
     trigger.setAttribute('aria-expanded','false');trigger.removeAttribute('aria-controls');resetCopy();
     try{hideNativePopover(panel);}
-    catch(error){if(!disposed||!view||!(error instanceof view.DOMException))throw error;}
+    catch(error){if(!disposed||!view||!(error instanceof view.DOMException))errors.push(error);}
     finally{panel.remove();}
+    if(errors.length===1)throw errors[0];
+    if(errors.length>1)throw new AggregateError(errors,'Link preview close failed');
   }
   function openPanel(){
     const next=resolve();
