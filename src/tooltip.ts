@@ -1,4 +1,4 @@
-import { listenToViewport, type Cleanup } from '@palmui/core'
+import { createCleanupScope, listenToViewport } from '@palmui/core'
 import { tooltipPosition } from './geometry.js'
 import { effectiveCssZoom } from './position-css.js'
 import type { TooltipBinding, TooltipOptions } from './tooltip.types.js'
@@ -53,7 +53,7 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
   let frame: number | undefined
   const resize = view.ResizeObserver ? new view.ResizeObserver(schedulePosition) : undefined
   let disposed = false
-  let stopViewport: Cleanup | undefined
+  let openScope: ReturnType<typeof createCleanupScope> | undefined
 
   function enabled() {
     return element.isConnected && !!options.text && !options.disabled && !element.matches(':disabled, [aria-disabled="true"]')
@@ -107,25 +107,26 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
   }
 
   function releaseOpenResources() {
-    resize?.disconnect()
-    document.removeEventListener('keydown', onEscape, true)
-    const stop = stopViewport
-    stopViewport = undefined
-    stop?.()
-    if (frame !== undefined) view.cancelAnimationFrame(frame)
-    frame = undefined
+    const scope = openScope
+    openScope = undefined
+    scope?.dispose()
   }
 
   function hide() {
     open = false
     popupHovered = false
-    releaseOpenResources()
+    const errors: unknown[] = []
+    try { releaseOpenResources() } catch (error) { errors.push(error) }
     try {
       if (popup.matches(':popover-open')) popup.hidePopover?.()
+    } catch (error) {
+      if (!disposed || !(error instanceof view.DOMException)) errors.push(error)
     } finally {
       popup.hidden = true
       popup.style.visibility = 'hidden'
     }
+    if (errors.length === 1) throw errors[0]
+    if (errors.length > 1) throw new AggregateError(errors, 'Tooltip close failed')
   }
 
   function setOpen(next: boolean) {
@@ -149,17 +150,32 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
         }
         open = true
         if (!requestedOpen || !enabled()) { requestedOpen = false; continue }
+        // Each opening owns its resources, including partial registration.
+        const scope = createCleanupScope()
+        openScope = scope
+        scope.add(() => {
+          const pending = frame
+          frame = undefined
+          if (pending !== undefined) view.cancelAnimationFrame(pending)
+        })
+        scope.add(() => resize?.disconnect())
         position()
         resize?.observe(element)
         resize?.observe(popup)
+        scope.add(() => document.removeEventListener('keydown', onEscape, true))
         document.addEventListener('keydown', onEscape, true)
-        stopViewport = listenToViewport(view, schedulePosition, schedulePosition, schedulePosition, [element])
+        scope.add(listenToViewport(view, schedulePosition, schedulePosition, schedulePosition, [element]))
       }
     } catch (error) {
       // Disposal from beforetoggle can make the browser throw after
       // the owned surface was removed. Other native errors propagate.
-      try { hide() } finally { requestedOpen = false }
-      if (!disposed || !(error instanceof view.DOMException)) throw error
+      const canceled = disposed && error instanceof view.DOMException
+      try { hide() }
+      catch (cleanupError) {
+        if (canceled) throw cleanupError
+        throw new AggregateError([error, cleanupError], 'Tooltip transition failed')
+      } finally { requestedOpen = false }
+      if (!canceled) throw error
     } finally { transitioning = false }
   }
 
@@ -205,10 +221,14 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
   function dispose() {
     if (disposed) return
     disposed = true
-    cancelTimer()
-    events.abort()
-    try { setOpen(false) }
-    finally { releaseOpenResources(); describe(false); popup.remove() }
+    const scope = createCleanupScope()
+    scope.add(() => popup.remove())
+    scope.add(() => describe(false))
+    scope.add(releaseOpenResources)
+    scope.add(() => setOpen(false))
+    scope.add(() => events.abort())
+    scope.add(cancelTimer)
+    scope.dispose()
   }
 
   // Do not publish an owned surface until its prerequisites have been
