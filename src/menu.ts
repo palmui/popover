@@ -92,7 +92,8 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     const previousItem=previous instanceof view!.HTMLButtonElement?records.get(previous):undefined;
     records=prepared.records;content.replaceChildren(prepared.fragment);
     if(current(ticket)&&wasFocused&&canRestoreFocus(panel,previous??undefined)){
-      const target=[...records].find(([button,item])=>!button.disabled&&item.id===previousItem?.id)?.[0]??menuItems(content)[0]??panel;
+      const eligible=menuItems(content);
+      const target=eligible.find(button=>records.get(button)?.id===previousItem?.id)??eligible[0]??panel;
       target.focus({preventScroll:true});
     }
   }

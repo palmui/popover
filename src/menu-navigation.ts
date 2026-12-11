@@ -8,7 +8,7 @@ export function nextMenuIndex(length:number,index:number,key:MenuNavigationKey):
   return (index+(key==='ArrowUp'?-1:1)+length)%length;
 }
 export function menuItems(container:HTMLElement):HTMLButtonElement[] {
-  return [...container.querySelectorAll<HTMLButtonElement>('.palm-ui-dropdown-menu__item:not(:disabled)')].filter(item=>!item.closest('[hidden], [inert]'));
+  return [...container.querySelectorAll<HTMLButtonElement>('.palm-ui-dropdown-menu__item:not(:disabled)')].filter(item=>!item.closest('[hidden], [inert]')&&item.getClientRects().length>0&&item.ownerDocument.defaultView?.getComputedStyle(item).visibility==='visible');
 }
 export function focusMenuItem(container:HTMLElement,key:MenuNavigationKey):boolean {
   const items=menuItems(container);
