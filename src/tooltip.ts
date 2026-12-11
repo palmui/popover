@@ -98,7 +98,7 @@ export function mountTooltip(element: HTMLElement, value: TooltipBinding) {
   }
 
   function onEscape(event: KeyboardEvent) {
-    if (!open || disposed || event.key !== 'Escape' || event.defaultPrevented || popup.style.visibility !== 'visible') return
+    if (!open || disposed || event.key !== 'Escape' || event.defaultPrevented || event.isComposing || popup.style.visibility !== 'visible') return
     event.preventDefault()
     event.stopPropagation()
     dismissed = triggerHovered || focused
