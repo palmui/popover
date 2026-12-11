@@ -3,9 +3,9 @@ import { hideNativePopover } from './positioner.js';
 /** The logical state closes synchronously. A leaving surface is inert until
  * its visual exit finishes; reopen and destroy always settle the old surface. */
 export function createPopupExit(panel:HTMLElement, animationName:string, onHide?:()=>void) {
-  let generation=0, pending=false, previousInert:string|null=null, previousClosing:string|null=null;
+  let generation=0, pending=false, finishing=false, previousInert:string|null=null, previousClosing:string|null=null;
   function finish() {
-    generation++;
+    const token=++generation;
     if(pending){
       pending=false;
       if(previousClosing===null)panel.removeAttribute('data-palm-popup-closing');
@@ -13,7 +13,20 @@ export function createPopupExit(panel:HTMLElement, animationName:string, onHide?
       if(previousInert===null)panel.removeAttribute('inert');
       else panel.setAttribute('inert',previousInert);
     }
-    hideNativePopover(panel);panel.hidden=true;onHide?.();
+    const previousFinishing=finishing;
+    finishing=true;
+    try {
+      const view=panel.ownerDocument.defaultView;
+      try{hideNativePopover(panel);}
+      catch(error){
+        // Destruction inside beforetoggle may remove the native popover
+        // attribute. Only a superseded native transition owns this error.
+        if(token===generation||!view||!(error instanceof view.DOMException))throw error;
+      }
+      // A nested finish (such as destruction) may already have retired this
+      // surface and restored caller-owned attributes.
+      if(token===generation){panel.hidden=true;onHide?.();}
+    } finally { finishing=previousFinishing; }
   }
   function close(animate=true) {
     if(pending)finish();
@@ -31,5 +44,5 @@ export function createPopupExit(panel:HTMLElement, animationName:string, onHide?
       if(token===generation&&pending)finish();
     });
   }
-  return {close,finish,prepare(){if(pending)finish();}};
+  return {close,finish,get finishing(){return finishing;},prepare(){if(pending)finish();}};
 }

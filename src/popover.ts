@@ -40,6 +40,7 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
   let options = { ...initial };
   let positioner: Positioner | undefined, outside: Cleanup | undefined, disposed = false;
   let revision = 0, positionRevision = 0, nativeOpening = false;
+  let deferredOpen: number | undefined;
   const saved = new Map<Element, Map<string, string | null>>();
   const motion = createPopupExit(panel, 'palm-ui-popover-native-leave');
   function own(element: Element, name: string, value: string | null) {
@@ -86,6 +87,7 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
   }
   function close(restoreFocus = true) {
     if (scope.disposed) return;
+    deferredOpen = undefined;
     if (!store.getSnapshot().open) {
       if (nativeOpening) revision++;
       return;
@@ -136,6 +138,19 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
   }
   function show() {
     if (disposed || nativeOpening || options.disabled || trigger.matches(':disabled, [aria-disabled="true"]') || store.getSnapshot().open) return;
+    // A native beforetoggle callback during asynchronous exit completion
+    // must not publish a new opening before the old native hide settles.
+    if (motion.finishing) {
+      const ticket = ++revision;
+      deferredOpen = ticket;
+      queueMicrotask(() => {
+        if (deferredOpen !== ticket) return;
+        deferredOpen = undefined;
+        show();
+      });
+      return;
+    }
+    deferredOpen = undefined;
     const ticket = ++revision;
     const current = () => !disposed && ticket === revision && store.getSnapshot().open;
     nativeOpening = true;
