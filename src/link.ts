@@ -52,7 +52,7 @@ export function mountLink(host:HTMLElement,initial:NativeLinkOptions):NativeLink
   function cancel(){if(timer!==undefined)clearTimeout(timer);timer=undefined;}
   function resetCopy(){copy.replaceChildren(icon(document,'copy'));status.className='palm-ui-link-preview__sr-only';status.textContent='';}
   function key(event:KeyboardEvent){
-    if(event.key!=='Escape'||!visible||event.defaultPrevented)return;
+    if(event.key!=='Escape'||!visible||event.defaultPrevented||event.isComposing)return;
     event.preventDefault();event.stopPropagation();
     const ticket=revision;
     const restore=panel.contains((panel.getRootNode() as Document|ShadowRoot).activeElement);
