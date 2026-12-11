@@ -122,7 +122,13 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     try{previousPositioner?.destroy();}catch(error){errors.push(error);}
     try{
       if(scope.disposed||anchor!==null)return;
-      motion.close(!disposed);
+      try{motion.close(!disposed);}catch(error){
+        // A native close may have completed before its caller reports an error.
+        // Reconcile only the completed transition, never a newer opening.
+        if(scope.disposed||anchor!==null||panel.matches(':popover-open'))throw error;
+        errors.push(error);
+        motion.finish();
+      }
       if(scope.disposed||anchor!==null)return;
       // Publication commits the closed snapshot even if a subscriber throws.
       try{if(store.getSnapshot().open)publish();}catch(error){errors.push(error);}
