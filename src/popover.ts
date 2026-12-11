@@ -108,7 +108,9 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
       // publication and cleanup. Do not write attributes or notify again.
       if (ticket !== revision) return;
       trigger.setAttribute('aria-expanded', 'false'); trigger.removeAttribute('aria-controls');
-      store.setSnapshot(Object.freeze({ open: false }));
+      // Store publication commits the snapshot before reporting subscriber errors.
+      // Continue independent close notifications and focus recovery for this revision.
+      try { store.setSnapshot(Object.freeze({ open: false })); } catch (error) { errors.push(error); }
       if (ticket !== revision) return;
       try { options.onOpenChange?.(false); } catch (error) { errors.push(error); }
       if (restoreFocus && hadFocus && !disposed && ticket === revision && !store.getSnapshot().open && canRestoreFocus(panel, previousFocus ?? undefined)) restorePopupFocus(trigger);
