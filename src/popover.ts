@@ -93,20 +93,30 @@ export function mountPopover(initial: PopoverOptions): PopoverBinding {
     const ticket = ++revision;
     const previousFocus = activeElementInTree(panel);
     const hadFocus = panel.contains(previousFocus);
-    release();
-    try { motion.close(!disposed); }
-    catch (error) {
-      if (!cancelledNativeOperation(error, ticket)) throw error;
-      return;
+    const errors: unknown[] = [];
+    // A failed positioning cleanup must not prevent the native close or the
+    // publication of its completed state. Preserve any subsequent errors too.
+    try { release(); } catch (error) { errors.push(error); }
+    try {
+      if (ticket !== revision) return;
+      try { motion.close(!disposed); }
+      catch (error) {
+        if (!cancelledNativeOperation(error, ticket)) throw error;
+        return;
+      }
+      // A nested close or destroy during native beforetoggle already owns
+      // publication and cleanup. Do not write attributes or notify again.
+      if (ticket !== revision) return;
+      trigger.setAttribute('aria-expanded', 'false'); trigger.removeAttribute('aria-controls');
+      store.setSnapshot(Object.freeze({ open: false }));
+      if (ticket !== revision) return;
+      try { options.onOpenChange?.(false); } catch (error) { errors.push(error); }
+      if (restoreFocus && hadFocus && !disposed && ticket === revision && !store.getSnapshot().open && canRestoreFocus(panel, previousFocus ?? undefined)) restorePopupFocus(trigger);
+    } catch (error) { errors.push(error); }
+    finally {
+      if (errors.length === 1) throw errors[0];
+      if (errors.length > 1) throw new AggregateError(errors, 'Popover close failed');
     }
-    // A nested close or destroy during native beforetoggle already owns
-    // publication and cleanup. Do not write attributes or notify again.
-    if (ticket !== revision) return;
-    trigger.setAttribute('aria-expanded', 'false'); trigger.removeAttribute('aria-controls');
-    store.setSnapshot(Object.freeze({ open: false }));
-    if (ticket !== revision) return;
-    options.onOpenChange?.(false);
-    if (restoreFocus && hadFocus && !disposed && ticket === revision && !store.getSnapshot().open && canRestoreFocus(panel, previousFocus ?? undefined)) restorePopupFocus(trigger);
   }
   // A programmatic opening can legitimately start with focus in another
   // tree. Detect a change caused by the initial-focus callback rather than
