@@ -114,11 +114,24 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     if(!anchor)return;
     openingRevision++;
     const previous=anchor,focused=activeElementInTree(panel);
-    anchor=null;point=null;stopOutside?.();stopOutside=undefined;release();
-    motion.close(!disposed);
-    if(scope.disposed||anchor!==null)return;
-    if(store.getSnapshot().open)publish();
-    if(restore&&current(ticket)&&!anchor&&canRestoreFocus(previous,focused&&panel.contains(focused)?focused:undefined))restorePopupFocus(previous);
+    const removeOutside=stopOutside,previousPositioner=positioner,errors:unknown[]=[];
+    // Retire both resources before invoking cleanup: a failure must not
+    // prevent the remaining cleanup, native closure or committed snapshot.
+    anchor=null;point=null;stopOutside=undefined;positioner=undefined;
+    try{removeOutside?.();}catch(error){errors.push(error);}
+    try{previousPositioner?.destroy();}catch(error){errors.push(error);}
+    try{
+      if(scope.disposed||anchor!==null)return;
+      motion.close(!disposed);
+      if(scope.disposed||anchor!==null)return;
+      // Publication commits the closed snapshot even if a subscriber throws.
+      try{if(store.getSnapshot().open)publish();}catch(error){errors.push(error);}
+      if(restore&&current(ticket)&&!anchor&&canRestoreFocus(previous,focused&&panel.contains(focused)?focused:undefined))restorePopupFocus(previous);
+    }catch(error){errors.push(error);}
+    finally{
+      if(errors.length===1)throw errors[0];
+      if(errors.length>1)throw new AggregateError(errors,'Dropdown menu close failed');
+    }
   }
   function close(restore=true){closeCurrent(restore,++revision);}
   function openMenu(trigger:HTMLElement,focus:'first'|'last',position:Point|null){
