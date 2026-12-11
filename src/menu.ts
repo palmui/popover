@@ -1,8 +1,8 @@
-import { activeElementInTree, canRestoreFocus, createCleanupScope, createStore, listenOutsideInteraction, type Cleanup, type ReadableStore } from '@palmui/core';
+import { activeElementInTree, canRestoreFocus, createCleanupScope, createStore, listenOutsideInteraction, viewportBounds, type Cleanup, type ReadableStore } from '@palmui/core';
 import { observeAnchoredPosition, showNativePopover, type Positioner } from './positioner.js';
 import { focusMenuItem, menuItems, type MenuNavigationKey } from './menu-navigation.js';
 import { restorePopupFocus } from './focus.js';
-import type { Alignment, Point } from './geometry.js';
+import { anchorVisible, type Alignment, type Point } from './geometry.js';
 import { createPopupExit } from './popup-exit.js';
 import { localPopupPosition } from './position-css.js';
 
@@ -113,7 +113,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
   function closeCurrent(restore:boolean,ticket:number){
     if(!anchor)return;
     openingRevision++;
-    const previous=anchor,focused=activeElementInTree(panel);
+    const previous=anchor,previousPoint=point,previousBinding=triggers.get(anchor),focused=activeElementInTree(panel);
     const removeOutside=stopOutside,previousPositioner=positioner,errors:unknown[]=[];
     // Retire both resources before invoking cleanup: a failure must not
     // prevent the remaining cleanup, native closure or committed snapshot.
@@ -125,8 +125,22 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
       try{motion.close(!disposed);}catch(error){
         // A native close may have completed before its caller reports an error.
         // Reconcile only the completed transition, never a newer opening.
-        if(scope.disposed||anchor!==null||panel.matches(':popover-open'))throw error;
+        if(scope.disposed||anchor!==null)throw error;
         errors.push(error);
+        if(panel.matches(':popover-open')){
+          // A refused close leaves the existing native surface active. Recover
+          // only its still-current, available trigger, without publishing a
+          // false close or replaying the opening's consumer factories.
+          if(current(ticket)&&previousBinding&&triggers.get(previous)===previousBinding&&
+            store.getSnapshot().trigger===previous&&!options.disabled&&availableTrigger(previous)){
+            anchor=previous;point=previousPoint;
+            try{stopOutside=listenOutsideInteraction([previous,panel],()=>close(false));}catch(cause){errors.push(cause);}
+            // Avoid synchronously attempting another close for an already
+            // invisible anchor. Explicit and outside dismissal remain usable.
+            if(anchorVisible(previous.getBoundingClientRect(),viewportBounds(view!)))place();
+          }
+          return;
+        }
         motion.finish();
       }
       if(scope.disposed||anchor!==null)return;
