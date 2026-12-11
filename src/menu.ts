@@ -44,10 +44,34 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
   let stopOutside:Cleanup|undefined;
   const element=<K extends keyof HTMLElementTagNameMap>(tag:K,cls='')=>{const el=document.createElement(tag);el.className=cls;return el;};
   let menuId:string;do{menuId='palm-ui-native-menu-'+ ++sequence;}while((host.getRootNode() as Document|ShadowRoot).getElementById(menuId));
-  const panel=element('div','palm-ui-dropdown-menu'),content=element('div','palm-ui-dropdown-menu__content');
-  panel.id=menuId;panel.tabIndex=-1;panel.hidden=true;panel.setAttribute('role','menu');panel.setAttribute('popover','manual');
-  panel.style.visibility='hidden';panel.append(content);
-  const motion=createPopupExit(panel,'palm-ui-dropdown-menu-leave',()=>{panel.style.visibility='hidden';});
+  function createSurface(){
+    const panel=element('div','palm-ui-dropdown-menu'),content=element('div','palm-ui-dropdown-menu__content');
+    panel.id=menuId;panel.tabIndex=-1;panel.hidden=true;panel.setAttribute('role','menu');panel.setAttribute('popover','manual');
+    panel.style.visibility='hidden';panel.append(content);
+    const motion=createPopupExit(panel,'palm-ui-dropdown-menu-leave',()=>{panel.style.visibility='hidden';});
+    return {panel,content,motion};
+  }
+  let {panel,content,motion}=createSurface();
+  function bindSurface(surface:HTMLElement){
+    try{surface.addEventListener('keydown',onKey);surface.addEventListener('click',select);}
+    catch(error){unbindSurface(surface);throw error;}
+  }
+  function unbindSurface(surface:HTMLElement){surface.removeEventListener('keydown',onKey);surface.removeEventListener('click',select);}
+  function replaceFinishingSurface(){
+    // Native hide still owns the old element. A synchronous open cannot
+    // successfully reuse it until beforetoggle has returned. Transfer the
+    // stable public menu ID to a fresh owned surface instead.
+    const previous=panel,previousMotion=motion,next=createSurface();
+    bindSurface(next.panel);
+    unbindSurface(previous);
+    ({panel,content,motion}=next);
+    records=new Map();
+    previousMotion.retire();
+    previous.remove();
+    // Disconnected consumer icons may have started a newer operation or
+    // destroyed the binding. Do not reattach their retired successor.
+    if(!disposed&&panel===next.panel&&panel.parentNode!==host)host.append(panel);
+  }
   function groupsFor(trigger:HTMLElement,config=options){return (config.groupsFor?.(trigger)??config.groups).filter(group=>group.items.length);}
   const current=(ticket:number)=>!disposed&&ticket===revision;
   const availableTrigger=(trigger:HTMLElement)=>trigger.ownerDocument===document&&trigger.isConnected&&!trigger.matches(':disabled,[aria-disabled="true"]');
@@ -171,7 +195,8 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     if(!prepared||triggers.get(trigger)!==binding||!availableTrigger(trigger))return false;
     if(anchor&&anchor!==trigger)closeCurrent(false,ticket);
     if(!current(ticket)||triggers.get(trigger)!==binding||!availableTrigger(trigger))return false;
-    motion.prepare();
+    if(motion.finishing&&panel.matches(':popover-open'))replaceFinishingSurface();
+    else motion.prepare();
     if(!current(ticket))return false;
     // A native close refusal can retire the owned panel while consumer DOM
     // callbacks request a new opening. Reattach it before acquiring resources.
@@ -267,9 +292,9 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
   }
   try{
     mounted.add(host);scope.add(()=>mounted.delete(host));host.append(panel);scope.add(()=>panel.remove());
-    scope.add(store.destroy);scope.add(release);scope.add(motion.finish);
-    panel.addEventListener('keydown',onKey);panel.addEventListener('click',select);
-    scope.add(()=>{panel.removeEventListener('keydown',onKey);panel.removeEventListener('click',select);stopOutside?.();stopOutside=undefined;});
+    scope.add(store.destroy);scope.add(release);scope.add(()=>motion.finish());
+    scope.add(()=>{unbindSurface(panel);stopOutside?.();stopOutside=undefined;});
+    bindSurface(panel);
     scope.add(()=>{for(const detach of [...triggers.values()])detach();});
   }catch(error){scope.dispose();throw error;}
   return {

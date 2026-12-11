@@ -44,5 +44,7 @@ export function createPopupExit(panel:HTMLElement, animationName:string, onHide?
       if(token===generation&&pending)finish();
     });
   }
-  return {close,finish,get finishing(){return finishing;},prepare(){if(pending)finish();}};
+  return {close,finish,get finishing(){return finishing;},prepare(){if(pending)finish();},
+    // The owner is permanently removing this surface during its native hide.
+    retire(){generation++;pending=false;}};
 }
