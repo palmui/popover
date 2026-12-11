@@ -62,7 +62,8 @@ export function anchoredPosition(options: PositionOptions): Position {
     maxHeight, contentMaxHeight: Math.max(0, maxHeight - border) });
 }
 export function anchorVisible(anchor: Bounds, viewport: Bounds): boolean {
-  return anchor.left + anchor.width > viewport.left && anchor.left < viewport.left + viewport.width &&
+  return anchor.width > 0 && anchor.height > 0 && viewport.width > 0 && viewport.height > 0 &&
+    anchor.left + anchor.width > viewport.left && anchor.left < viewport.left + viewport.width &&
     anchor.top + anchor.height > viewport.top && anchor.top < viewport.top + viewport.height;
 }
 const opposite: Record<Placement, Placement> = { top: 'bottom', right: 'left', bottom: 'top', left: 'right' };
