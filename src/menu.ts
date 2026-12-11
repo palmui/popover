@@ -110,7 +110,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
       }});
     if(anchor===trigger)positioner=current;else current.destroy();
   }
-  function closeCurrent(restore:boolean,ticket:number){
+  function closeCurrent(restore:boolean,ticket:number,recover=true){
     if(!anchor)return;
     openingRevision++;
     const previous=anchor,previousPoint=point,previousBinding=triggers.get(anchor),focused=activeElementInTree(panel);
@@ -131,17 +131,24 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
           // A refused close leaves the existing native surface active. Recover
           // only its still-current, available trigger, without publishing a
           // false close or replaying the opening's consumer factories.
-          if(current(ticket)&&previousBinding&&triggers.get(previous)===previousBinding&&
+          if(recover&&current(ticket)&&previousBinding&&triggers.get(previous)===previousBinding&&
             store.getSnapshot().trigger===previous&&!options.disabled&&availableTrigger(previous)){
             anchor=previous;point=previousPoint;
             try{stopOutside=listenOutsideInteraction([previous,panel],()=>close(false));}catch(cause){errors.push(cause);}
             // Avoid synchronously attempting another close for an already
             // invisible anchor. Explicit and outside dismissal remain usable.
             if(anchorVisible(previous.getBoundingClientRect(),viewportBounds(view!)))place();
+            return;
           }
-          return;
+          // This owned surface has no valid owner. Disconnecting it actually
+          // retires the native top layer; hiding it with CSS would not.
+          panel.remove();
+          if(scope.disposed||anchor!==null)return;
+          motion.finish();
+          if(!disposed)host.append(panel);
+        }else{
+          motion.finish();
         }
-        motion.finish();
       }
       if(scope.disposed||anchor!==null)return;
       // Publication commits the closed snapshot even if a subscriber throws.
@@ -166,6 +173,10 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
     if(!current(ticket)||triggers.get(trigger)!==binding||!availableTrigger(trigger))return false;
     motion.prepare();
     if(!current(ticket))return false;
+    // A native close refusal can retire the owned panel while consumer DOM
+    // callbacks request a new opening. Reattach it before acquiring resources.
+    if(panel.parentNode!==host)host.append(panel);
+    if(!current(ticket)||triggers.get(trigger)!==binding||!availableTrigger(trigger))return false;
     // A configuration update of this anchor must not cancel its initial
     // show/focus work. A different opening or close owns that lifecycle.
     const opening=++openingRevision;
@@ -271,7 +282,7 @@ export function mountDropdownMenu(host:HTMLElement,initial:MenuOptions):MenuBind
       if(!trigger){options=config;return;}
       const groups=config.disabled?[]:groupsFor(trigger,config);
       if(!current(ticket)||anchor!==trigger)return;
-      if(!groups.length){options=config;closeCurrent(false,ticket);return;}
+      if(!groups.length){options=config;closeCurrent(false,ticket,false);return;}
       const prepared=prepare(groups,config,ticket);
       if(!prepared||anchor!==trigger)return;
       options=config;render(prepared,ticket);
