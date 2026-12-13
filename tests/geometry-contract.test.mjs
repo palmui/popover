@@ -95,3 +95,18 @@ test('anchored panels stay inside viewport margins across sizes and placements',
     }
   }
 });
+
+test('anchored geometry preserves caller options and nested input bounds', () => {
+  const anchor = { left: 200, top: 140, width: 80, height: 40 };
+  const viewport = { left: 50, top: 40, width: 400, height: 300 };
+  const point = { x: 220, y: 180 };
+  const options = { anchor, viewport, point, width: 100, height: 60 };
+  const before = structuredClone(options);
+
+  anchoredPosition(options);
+
+  assert.deepEqual(options, before);
+  assert.equal(options.anchor, anchor);
+  assert.equal(options.viewport, viewport);
+  assert.equal(options.point, point);
+});
