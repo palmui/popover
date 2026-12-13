@@ -1,10 +1,13 @@
 name: CI
 on:
   push:
-    branches: [main]
+    branches: [main, test-audit]
   pull_request:
 permissions:
   contents: read
+defaults:
+  run:
+    shell: bash --noprofile --norc -e -o pipefail {0}
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -16,49 +19,116 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: palmui/core
-          ref: e448c392789bfbc3134b89ffef12686d9a1bda8c
+          ref: 043c9edbf1542377184c4e9ef47a11118b8ffa53
           path: .dependencies/core
           persist-credentials: false
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           repository: palmui/tokens
-          ref: 1cf81476c9bd078bc2ac2c74eced886d48d061e4
+          ref: 865787d4d23585c1d89607b1fb5b64aa761fe7d1
           path: .dependencies/tokens
           persist-credentials: false
-      - run: |
+      - name: Prepare evidence directories and dependency packages
+        run: |
+          mkdir -p audit-results/packages
           (cd .dependencies/core && npm install --ignore-scripts && npm pack --pack-destination "$RUNNER_TEMP")
           (cd .dependencies/tokens && npm pack --pack-destination "$RUNNER_TEMP")
-      - run: npm install --ignore-scripts --no-save "$RUNNER_TEMP/palmui-core-0.1.0.tgz" "$RUNNER_TEMP/palmui-tokens-0.1.0.tgz"
+      - name: Install exact dependency packages
+        id: dependencies
+        run: npm install --ignore-scripts --no-save "$RUNNER_TEMP/palmui-core-0.1.0.tgz" "$RUNNER_TEMP/palmui-tokens-0.1.0.tgz"
+      - name: Record and verify installed dependency provenance
+        run: |
+          test "$(git -C .dependencies/core rev-parse HEAD)" = '043c9edbf1542377184c4e9ef47a11118b8ffa53'
+          test "$(git -C .dependencies/tokens rev-parse HEAD)" = '865787d4d23585c1d89607b1fb5b64aa761fe7d1'
+          {
+            printf 'source %s\n' "$(git rev-parse HEAD)"
+            printf 'core %s\n' "$(git -C .dependencies/core rev-parse HEAD)"
+            printf 'tokens %s\n' "$(git -C .dependencies/tokens rev-parse HEAD)"
+          } > audit-results/revisions.txt
+          node --version > audit-results/node-version.txt
+          npm --version > audit-results/npm-version.txt
+          node node_modules/typescript/bin/tsc --version > audit-results/typescript-version.txt
+          npx --no-install playwright --version > audit-results/playwright-version.txt
+          npm ls --depth=0 --json > audit-results/installed-dependencies.json
+          if [ -f package-lock.json ]; then cp package-lock.json audit-results/package-lock.json; fi
+          if [ -f node_modules/.package-lock.json ]; then cp node_modules/.package-lock.json audit-results/installed-package-lock.json; fi
+          cp "$RUNNER_TEMP/palmui-core-0.1.0.tgz" "$RUNNER_TEMP/palmui-tokens-0.1.0.tgz" audit-results/packages/
+          sha256sum audit-results/packages/*.tgz > audit-results/dependency-packages.sha256
+          diff -qr .dependencies/core/dist node_modules/@palmui/core/dist > audit-results/installed-core-diff.txt
+          diff -qr .dependencies/tokens/dist node_modules/@palmui/tokens/dist > audit-results/installed-tokens-diff.txt
+          diff -qr .dependencies/tokens/tokens node_modules/@palmui/tokens/tokens > audit-results/installed-token-sources-diff.txt
+      - name: Build strict TypeScript modules and declarations
+        id: build
+        run: npm run build 2>&1 | tee audit-results/build.log
       - name: Run unit tests and report compiled module coverage
-        run: npm run test:coverage
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        env:
+          NODE_V8_COVERAGE: ${{ github.workspace }}/coverage/node-v8
+        run: |
+          node --test --test-reporter=tap --experimental-test-coverage \
+            --test-coverage-include="dist/*.js" --test-coverage-include="dist/**/*.js" \
+            tests/*.test.mjs 2>audit-results/node-tests.stderr | tee audit-results/node-tests.tap
+      - name: Run the geometry-only mutation slice
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: node scripts/mutate-geometry.mjs 2>&1 | tee audit-results/geometry-mutation.log
+      - name: Verify the existing packaged consumer smoke
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          (
+            npm pack --pack-destination "$RUNNER_TEMP"
+            cp "$RUNNER_TEMP/palmui-popover-0.1.0.tgz" audit-results/packages/
+            sha256sum audit-results/packages/*.tgz > audit-results/packages.sha256
+            mkdir "$RUNNER_TEMP/consumer"
+            cd "$RUNNER_TEMP/consumer"
+            npm init -y >/dev/null
+            npm install --ignore-scripts "$RUNNER_TEMP/palmui-core-0.1.0.tgz" "$RUNNER_TEMP/palmui-tokens-0.1.0.tgz" "$RUNNER_TEMP/palmui-popover-0.1.0.tgz"
+            node --input-type=module -e "import { anchoredPosition, mountPopover, mountTooltip } from '@palmui/popover'; import { accessSync } from 'node:fs'; accessSync(new URL(import.meta.resolve('@palmui/popover/styles.css')));"
+          ) 2>&1 | tee audit-results/package-consumer.log
       - name: Install browser engines
+        id: browsers
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         timeout-minutes: 15
         run: npx playwright install --with-deps chromium firefox webkit
-      - run: npm run test:browser
-      - name: Measure browser execution coverage
-        run: npm run test:browser:coverage
-      - name: Upload browser coverage
+      - name: Record actual browser versions
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.browsers.outcome == 'success' }}
+        run: |
+          node --input-type=module <<'JS'
+          import { writeFile } from 'node:fs/promises';
+          import { chromium, firefox, webkit } from '@playwright/test';
+          const versions = {};
+          for (const [name, engine] of Object.entries({ chromium, firefox, webkit })) {
+            const browser = await engine.launch();
+            try { versions[name] = browser.version(); }
+            finally { await browser.close(); }
+          }
+          await writeFile('audit-results/browser-versions.json', JSON.stringify(versions, null, 2));
+          JS
+      - name: Run the Chromium browser suite
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.browsers.outcome == 'success' }}
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/audit-results/chromium.json
+          PLAYWRIGHT_JSON_ONLY_FAILURES: 'false'
+        run: npm run test:browser -- --output=test-results/chromium --reporter=dot,json 2>&1 | tee audit-results/chromium.log
+      - name: Measure Chromium browser execution coverage
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.browsers.outcome == 'success' }}
+        run: npm run test:browser:coverage 2>&1 | tee audit-results/browser-coverage.log
+      - name: Verify native component contracts in Firefox and WebKit
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && steps.browsers.outcome == 'success' }}
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ github.workspace }}/audit-results/compatibility.json
+          PLAYWRIGHT_JSON_ONLY_FAILURES: 'false'
+        run: npx playwright test --config playwright.compatibility.config.mjs --output=test-results/compatibility --reporter=dot,json 2>&1 | tee audit-results/compatibility.log
+      - name: Retain audit evidence on every outcome
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: popover-browser-coverage
-          path: coverage/browser/
-          if-no-files-found: ignore
+          name: popover-audit-evidence
+          path: |
+            audit-results/
+            coverage/
+            test-results/chromium/
+            test-results/browser-coverage/
+            test-results/compatibility/
+            dist/
           retention-days: 7
-      - name: Verify native component contracts in Firefox and WebKit
-        run: npx playwright test --config playwright.compatibility.config.mjs
-      - name: Retain native compatibility evidence
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: native-compatibility-failures
-          path: test-results/**
-          retention-days: 7
-          if-no-files-found: ignore
-      - run: |
-          npm pack --pack-destination "$RUNNER_TEMP"
-          mkdir "$RUNNER_TEMP/consumer"
-          cd "$RUNNER_TEMP/consumer"
-          npm init -y >/dev/null
-          npm install --ignore-scripts "$RUNNER_TEMP/palmui-core-0.1.0.tgz" "$RUNNER_TEMP/palmui-tokens-0.1.0.tgz" "$RUNNER_TEMP/palmui-popover-0.1.0.tgz"
-          node --input-type=module -e "import { anchoredPosition, mountPopover, mountTooltip } from '@palmui/popover'; import { accessSync } from 'node:fs'; accessSync(new URL(import.meta.resolve('@palmui/popover/styles.css')));"
+          if-no-files-found: warn
