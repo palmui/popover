@@ -47,7 +47,7 @@ try {
   for (const test of tests) await copyFile(join('tests', test), join(root, 'tests', test));
   const target = join(root, 'dist', 'geometry.js');
   function run() {
-    return spawnSync(process.execPath, ['--test', ...tests.map(test => join('tests', test))], { cwd: root, encoding: 'utf8', timeout: 15_000 });
+    return spawnSync(process.execPath, ['--test', '--test-reporter=tap', ...tests.map(test => join('tests', test))], { cwd: root, encoding: 'utf8', timeout: 15_000 });
   }
   await writeFile(target, source);
   const baseline = run();
