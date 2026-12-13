@@ -2,6 +2,7 @@ import { test } from './coverage-fixture.mjs'
 
 async function runVisibilityCase({ mode, scenario }) {
   const { mountTooltip } = await import('/dist/index.js')
+  const { describedTooltip } = await import('/tests/browser/tooltip-dom.mjs')
   const outer = document.createElement('section')
   document.body.append(outer)
   const tree = mode === 'document' ? outer : outer.attachShadow({ mode })
@@ -15,7 +16,7 @@ async function runVisibilityCase({ mode, scenario }) {
   const options = { text: 'Save changes', openDelay: 0, closeDelay: 0 }
   const binding = mountTooltip(anchor, options)
   const description = anchor.getAttribute('aria-describedby')
-  const popup = anchor.getRootNode().getElementById(description.split(/\s+/).at(-1))
+  const popup = describedTooltip(anchor)
   const active = () => anchor.getRootNode().activeElement
   const visible = () => !popup.hidden && popup.matches(':popover-open') && getComputedStyle(popup).visibility === 'visible'
   const same = (actual, expected, message) => {

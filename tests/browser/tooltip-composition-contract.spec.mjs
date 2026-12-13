@@ -2,6 +2,7 @@ import { test } from './coverage-fixture.mjs'
 
 async function runCompositionCase({ mode, activation }) {
   const { mountTooltip } = await import('/dist/index.js')
+  const { describedTooltip } = await import('/tests/browser/tooltip-dom.mjs')
   const outer = document.createElement('section')
   outer.style.cssText = 'position:fixed;left:40px;top:80px;width:300px'
   document.body.append(outer)
@@ -17,7 +18,7 @@ async function runCompositionCase({ mode, activation }) {
   const same = (actual, expected, message) => {
     if (!Object.is(actual, expected)) throw new Error(message + ': expected ' + expected + ', got ' + actual)
   }
-  const popup = input.getRootNode().getElementById(input.getAttribute('aria-describedby').split(/\s+/).at(-1))
+  const popup = describedTooltip(input)
   const active = () => input.getRootNode().activeElement
   const visible = () => !popup.hidden && popup.matches(':popover-open') && getComputedStyle(popup).visibility === 'visible'
   const target = activation === 'focus' ? input : other

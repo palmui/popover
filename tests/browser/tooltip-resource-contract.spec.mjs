@@ -2,6 +2,7 @@ import { test } from './coverage-fixture.mjs'
 
 async function runResourceCase({ mode, operation, scenario }) {
   const { mountTooltip } = await import('/dist/index.js')
+  const { describedTooltip } = await import('/tests/browser/tooltip-dom.mjs')
   const outer = document.createElement('section')
   outer.style.cssText = 'position:fixed;left:40px;top:80px;width:300px'
   document.body.append(outer)
@@ -44,7 +45,7 @@ async function runResourceCase({ mode, operation, scenario }) {
   const hideFailure = new Error('native hide failed')
   const observations = []; let armed = false, faults = 0, hideCalls = 0, binding, replacement, popup, nativeHide
   const options = { text: 'Save changes', openDelay: 0, closeDelay: 0 }
-  const findPopup = () => anchor.getRootNode().getElementById(anchor.getAttribute('aria-describedby').split(/\s+/).at(-1))
+  const findPopup = () => describedTooltip(anchor)
   const visible = node => node.isConnected && !node.hidden && node.matches(':popover-open') && getComputedStyle(node).visibility === 'visible'
   function noResources() {
     same(JSON.stringify(census()), baseline, 'open-only listener registrations released')

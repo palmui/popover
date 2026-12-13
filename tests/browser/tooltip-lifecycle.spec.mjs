@@ -29,6 +29,7 @@ async function listenerCensus(session){
 async function mountProbe(page,mode,delays){
  await page.evaluate(async({mode,delays})=>{
   const {mountTooltip}=await import('/dist/index.js');
+  const {describedTooltip}=await import('/tests/browser/tooltip-dom.mjs');
   const outer=document.createElement('div');outer.style.cssText='position:fixed;left:60px;top:80px;width:300px';document.body.append(outer);
   let root=outer;
   if(mode!=='document'){
@@ -41,9 +42,8 @@ async function mountProbe(page,mode,delays){
   anchor.setAttribute('aria-describedby',hint.id);root.append(anchor,other,hint);
   const options={text:'Tooltip',...delays};
   const binding=mountTooltip(anchor,options);
-  const tree=anchor.getRootNode();
-  const id=anchor.getAttribute('aria-describedby').split(/\s+/).at(-1);
-  const popup=tree.getElementById(id);
+  const popup=describedTooltip(anchor);
+  const id=popup.id;
   const read=()=>({exists:popup.isConnected,topLayer:popup.matches(':popover-open'),hidden:popup.hidden,
    visible:popup.isConnected&&popup.getClientRects().length>0&&getComputedStyle(popup).visibility==='visible',
    text:popup.textContent,described:anchor.getAttribute('aria-describedby')?.split(/\s+/).includes(id)??false,

@@ -2,6 +2,7 @@ import { test, expect } from './coverage-fixture.mjs'
 
 async function installDetachProbe({ mode, scenario }) {
   const { mountTooltip } = await import('/dist/index.js')
+  const { describedTooltip } = await import('/tests/browser/tooltip-dom.mjs')
   const outer = document.createElement('section')
   document.body.append(outer)
   const tree = mode === 'document' ? outer : outer.attachShadow({ mode })
@@ -14,8 +15,8 @@ async function installDetachProbe({ mode, scenario }) {
   tree.append(anchor, hint); (mode === 'document' ? document.head : tree).append(style)
   const options = { text: 'Save changes', openDelay: scenario === 'pending' ? 200 : 0, closeDelay: 0 }
   const binding = mountTooltip(anchor, options)
-  const id = anchor.getAttribute('aria-describedby').split(/\s+/).at(-1)
-  const popup = anchor.getRootNode().getElementById(id)
+  const popup = describedTooltip(anchor)
+  const id = popup.id
   let enters = 0
   anchor.addEventListener('pointerenter', () => { enters++ })
   window.tooltipDetachProbe = {
