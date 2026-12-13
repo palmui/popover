@@ -1,0 +1,57 @@
+name: Zoom measurement diagnostic
+on:
+  push:
+    branches: [test-audit]
+    paths:
+      - .github/workflows/zoom-diagnostic.yml
+      - scripts/audit/measure-zoom.mjs
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash --noprofile --norc -e -o pipefail {0}
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '22'
+      - name: Prepare isolated measurement runtime
+        run: |
+          mkdir -p "$RUNNER_TEMP/popover-zoom-diagnostic" audit-results/zoom-diagnostic
+          node --input-type=module <<'JS'
+          import { writeFile } from 'node:fs/promises';
+          await writeFile(process.env.RUNNER_TEMP + '/popover-zoom-diagnostic/package.json', JSON.stringify({
+            name: 'popover-zoom-diagnostic', version: '0.0.0', private: true, type: 'module',
+          }));
+          JS
+          sha256sum scripts/audit/measure-zoom.mjs > audit-results/zoom-diagnostic/script.sha256
+          git rev-parse HEAD > audit-results/zoom-diagnostic/source-sha.txt
+      - name: Install exact diagnostic runner
+        working-directory: ${{ runner.temp }}/popover-zoom-diagnostic
+        run: |
+          npm install --ignore-scripts --no-audit --no-fund @playwright/test@1.65.0
+          cp package.json package-lock.json "$GITHUB_WORKSPACE/audit-results/zoom-diagnostic/"
+          npm ls --depth=0 --json > "$GITHUB_WORKSPACE/audit-results/zoom-diagnostic/installed-runner.json"
+      - name: Install normal browser engines
+        working-directory: ${{ runner.temp }}/popover-zoom-diagnostic
+        run: npx --no-install playwright install --with-deps chromium firefox webkit
+      - name: Observe closed-slot measurement candidates
+        working-directory: ${{ runner.temp }}/popover-zoom-diagnostic
+        run: |
+          node "$GITHUB_WORKSPACE/scripts/audit/measure-zoom.mjs" \
+            --output "$GITHUB_WORKSPACE/audit-results/zoom-diagnostic/measurements.json" \
+            2>&1 | tee "$GITHUB_WORKSPACE/audit-results/zoom-diagnostic/run.log"
+      - name: Retain diagnostic observations on every outcome
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: popover-zoom-measurement-diagnostic
+          path: |
+            audit-results/zoom-diagnostic/
+            scripts/audit/measure-zoom.mjs
+          retention-days: 7
+          if-no-files-found: error
