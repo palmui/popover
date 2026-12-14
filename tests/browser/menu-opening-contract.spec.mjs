@@ -24,18 +24,24 @@ async function runOpeningCase({ mode, action }) {
   function watch(target) {
     const add = target.addEventListener, remove = target.removeEventListener, live = []
     const capture = options => typeof options === 'boolean' ? options : Boolean(options?.capture)
+    const prune = () => {
+      for (let i = live.length - 1; i >= 0; i--) if (live[i].signal?.aborted) live.splice(i, 1)
+    }
     target.addEventListener = function (type, listener, options) {
       const result = add.call(this, type, listener, options)
-      if (['pointerdown', 'focusin'].includes(type) && !live.some(r => r.type === type && r.listener === listener && r.capture === capture(options))) live.push({ type, listener, capture: capture(options) })
+      prune()
+      const signal = options?.signal
+      if (['pointerdown', 'focusin'].includes(type) && !signal?.aborted && !live.some(r => r.type === type && r.listener === listener && r.capture === capture(options))) live.push({ type, listener, capture: capture(options), signal })
       return result
     }
     target.removeEventListener = function (type, listener, options) {
       const result = remove.call(this, type, listener, options)
+      prune()
       const i = live.findIndex(r => r.type === type && r.listener === listener && r.capture === capture(options))
       if (i >= 0) live.splice(i, 1)
       return result
     }
-    observed.push({ count: () => live.length, restore() { target.addEventListener = add; target.removeEventListener = remove } })
+    observed.push({ count() { prune(); return live.length }, restore() { live.length = 0; target.addEventListener = add; target.removeEventListener = remove } })
   }
   watch(document)
   if (mode !== 'document') { watch(root); watch(outer) }
