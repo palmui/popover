@@ -95,15 +95,15 @@ async function runTriggerCase({ mode, scenario }) {
         if (scenario === 'subscriber-rebind') replacement = bind()
       })
       subscriptions.push(stop)
-      let error
-      try { retired() } catch (cause) { error = cause }
+      let error, didThrow = false
+      try { retired() } catch (cause) { didThrow = true; error = cause }
       stop(); same(calls, 1, 'close subscriber actually ran')
       closed(); equal(events, [true, false], 'initial close publishes exactly once')
       if (scenario === 'subscriber-error') {
         same(error === failure || error?.errors?.includes(failure), true, 'subscriber failure remains visible')
         restored(); replacement = bind()
       } else if (scenario === 'subscriber-rebind') {
-        same(error, undefined, 'replacement registration succeeds')
+        same(didThrow, false, 'replacement registration succeeds')
         same(typeof replacement, 'function', 'replacement installed by subscriber')
       } else throw new Error('Unknown trigger scenario: ' + scenario)
       bound(); const count = live.length
