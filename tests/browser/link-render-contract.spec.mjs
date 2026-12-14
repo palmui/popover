@@ -83,10 +83,8 @@ async function runRenderCase({ mode, scenario }) {
       oldPanel.addEventListener('beforetoggle', event => { if (event.newState === 'closed') handoff() }, { once: true })
       stale.href = 'https://example.test/stale'
     } else throw new Error('Unknown render scenario: ' + scenario)
-    let error
-    try { owner.update(stale) } catch (cause) { error = cause }
+    owner.update(stale)
     same(calls, 1, 'application handoff actually ran')
-    same(error, undefined, 'superseded render must settle without error')
     if (nested) {
       same(acceptedCalls > 0, true, 'newer render invoked consumer factories')
       same(factoryCalls, acceptedCalls, 'superseded render must not invoke newer factories again')
