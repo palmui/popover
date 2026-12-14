@@ -30,11 +30,7 @@ async function runRenderCase({ mode, scenario }) {
     calls++
     if (nested) {
       owner.update(freshOptions)
-      acceptedCalls = factoryCalls
-      if (stage === 'close') {
-        freshLeading = owner.element.querySelector('.palm-ui-link__icon--leading').firstElementChild
-        freshTrailing = owner.element.querySelector('.palm-ui-link__icon--trailing').firstElementChild
-      }
+      if (stage !== 'close') acceptedCalls = factoryCalls
     } else { owner.destroy(); replacement = mountLink(host, freshOptions) }
   }
   function makeStale() {
@@ -77,8 +73,32 @@ async function runRenderCase({ mode, scenario }) {
       stale[stage === 'moveleading' ? 'renderLeading' : 'renderTrailing'] = () => node
     } else if (stage === 'close') {
       if (nested) {
-        freshOptions.renderLeading = () => { factoryCalls++; return icon('New leading') }
-        freshOptions.renderTrailing = () => { factoryCalls++; return icon('New trailing') }
+        const tag = 'palm-link-render-contract-close-icon'
+        const supplied = new WeakMap(), connected = new Set()
+        // Native callback requests may settle after the callback returns.
+        // Preparation must finish before its returned nodes are connected.
+        // Keep the first committed identities/count so a later stale replay
+        // cannot redefine the expected result.
+        customElements.define(tag, class extends HTMLElement {
+          connectedCallback() {
+            const side = supplied.get(this)
+            if (!side) return
+            if (acceptedCalls === 0) acceptedCalls = factoryCalls
+            if (connected.has(side)) return
+            connected.add(side)
+            if (side === 'leading') freshLeading = this
+            else freshTrailing = this
+          }
+        })
+        const provide = side => {
+          factoryCalls++
+          const node = document.createElement(tag)
+          node.textContent = side === 'leading' ? 'New leading' : 'New trailing'
+          supplied.set(node, side)
+          return node
+        }
+        freshOptions.renderLeading = () => provide('leading')
+        freshOptions.renderTrailing = () => provide('trailing')
       }
       oldPanel.addEventListener('beforetoggle', event => { if (event.newState === 'closed') handoff() }, { once: true })
       stale.href = 'https://example.test/stale'
